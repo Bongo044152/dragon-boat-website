@@ -6,6 +6,7 @@
 
 - 開工前先讀 [README.md](README.md)、[SPEC.md](SPEC.md)、[STATUS.md](STATUS.md) 和相關程式碼。依照規格逐步實作，先完成 PC Demo 前端，再接登入、部署，最後串接模型推論。
 - 優先沿用現有的工具、套件與專案結構。若任務需要新增共用依賴、改動資料格式或重整專案結構，先說明影響並和另一位組員對齊。
+- 設計或修改前端互動時，兩位組員的 Codex 都可依 [README.md 的前端指引](README.md#前端開發指引) 查閱 Modern Web Guidance。優先查與當前元件有關的原生 HTML、鍵盤操作、焦點、錯誤提示及相容性，再以 Chrome 或 Edge 驗證受影響的流程。
 
 ## 雙人協作
 

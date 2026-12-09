@@ -1,0 +1,9 @@
+.design-preview { background: #141f2c; border-bottom: 1px solid #34465a; }
+.design-preview .shell { padding-block: 10px; }
+.design-preview summary { cursor: pointer; width: fit-content; color: #bfceda; }
+.design-presets { margin-top: 12px; }
+.design-presets, .design-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.design-fields { margin-top: 14px; }
+.design-field { display: inline-flex; align-items: center; gap: 7px; font-size: 0.9rem; }
+.design-field input { width: 38px; height: 32px; cursor: pointer; }
+.design-preview p { margin: 10px 0 3px; color: #afbfce; font-size: 0.875rem; }
