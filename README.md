@@ -12,7 +12,7 @@
    cd dragon-boat-website
    ```
 
-3. 閱讀 [SPEC.md](SPEC.md) 的功能需求、[AGENTS.md](AGENTS.md) 的協作規則，以及 [STATUS.md](STATUS.md) 的分工與進度。
+3. 先看 [STATUS.md 的進行中交接](STATUS.md#進行中交接)，再讀 [SPEC.md](SPEC.md) 和 [AGENTS.md](AGENTS.md)。Claude Code 透過 [CLAUDE.md](CLAUDE.md) 載入共用規則。
 4. 新任務從最新的 `main` 建立工作分支，把範例中的 `first-task` 換成你的任務名稱。若接手既有任務，從 `STATUS.md` 記錄的分支或 PR 繼續。
 
    ```powershell
