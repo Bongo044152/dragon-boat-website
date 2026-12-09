@@ -1,0 +1,36 @@
+# Local environment variables and credentials
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Frontend dependencies, build output, and reports
+node_modules/
+dist/
+.vite/
+coverage/
+*.tsbuildinfo
+
+# Python virtual environments and generated files
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local databases and runtime data
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+/uploads/
+/results/
+*.log
+
+# Local editor and operating system files
+.idea/
+*.code-workspace
+.DS_Store
+Thumbs.db
+Desktop.ini
