@@ -37,6 +37,9 @@ h3 { margin: 0; font-size: 0.95rem; }
 .video-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
 .drop-zone.video-only { margin-top: 12px; padding: 0; border: 0; background: transparent; }
 .video-only .video-preview { width: 100%; }
+.preview-error { width: 100%; padding: 24px; border-radius: 10px; background: var(--drop-background); text-align: left; }
+.preview-error strong { color: #ffb5bb; }
+.preview-error p { margin: 6px 0 0; line-height: 1.6; }
 
 .button { min-height: 40px; padding: 7px 15px; border: 1px solid transparent; border-radius: 7px; font-weight: 700; cursor: pointer; }
 .button-primary { color: #0c201b; background: var(--accent); }
@@ -49,6 +52,14 @@ h3 { margin: 0; font-size: 0.95rem; }
 
 .result-section { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border); }
 .result-section p { margin: 8px 0 0; color: var(--muted); font-size: 0.9rem; }
+
+.login { display: grid; align-items: center; min-height: 100vh; width: min(420px, calc(100% - 32px)); margin: auto; padding: 28px 0; }
+.login-project { color: var(--accent); font-weight: 700; margin: 0 0 12px; }
+.login h1 { font-size: 2rem; margin-bottom: 12px; }
+.login-note { color: var(--muted); font-size: .9rem; line-height: 1.6; margin: 0 0 20px; }
+.login form, .login label { display: grid; gap: 18px; }
+.login label { gap: 8px; font-weight: 600; }
+.login input { width: 100%; min-width: 0; font: inherit; background: var(--drop-background); color: inherit; border: 1px solid var(--border); border-radius: 7px; padding: 10px; }
 
 @media (max-width: 620px) {
   .shell { width: calc(100% - 32px); }

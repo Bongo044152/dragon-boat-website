@@ -1,6 +1,10 @@
 services:
-  frontend:
-    build:
-      context: ./frontend
+  web:
+    image: dragon-boat-web:local
+    build: .
     ports:
-      - "127.0.0.1:8080:80"
+      - "127.0.0.1:${DRAGON_PORT:-8080}:8000"
+    volumes:
+      - data:/data
+volumes:
+  data:

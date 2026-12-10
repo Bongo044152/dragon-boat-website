@@ -3,16 +3,17 @@ import { useEffect, useId, useRef, useState } from 'react';
 type VideoPickerProps = {
   file: File | null;
   confirmed: boolean;
-  onSelect: (file: File) => void;
+  disabled?: boolean;
+  onSelect: (file: File | null) => void;
 };
 
-export function VideoPicker({ file, confirmed, onSelect }: VideoPickerProps) {
+export function VideoPicker({ file, confirmed, disabled, onSelect }: VideoPickerProps) {
   const input = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState('');
   const [previewUrl, setPreviewUrl] = useState('');
-  const [failedPreviewUrl, setFailedPreviewUrl] = useState('');
+  const [failure, setFailure] = useState<{ url: string; message: string } | null>(null);
   const messageId = useId();
 
   useEffect(() => {
@@ -27,19 +28,18 @@ export function VideoPicker({ file, confirmed, onSelect }: VideoPickerProps) {
   }, [file, confirmed]);
 
   function selectFiles(files: FileList | null) {
-    if (!files?.length) return;
+    if (disabled || !files?.length) return;
 
     const candidate = files[0];
-    if (files.length > 1) {
-      setError('一次只能選擇一支 MP4 影片');
-      return;
-    }
-    if (!/\.mp4$/i.test(candidate.name)) {
-      setError('請選擇 MP4 影片');
+    if (files.length > 1 || !/\.mp4$/i.test(candidate.name)) {
+      // 換檔失敗時取消待上傳的舊檔，已確認的預覽則保留。
+      if (!confirmed) onSelect(null);
+      setError(files.length > 1 ? '一次只能選擇一支 MP4 影片' : '請選擇 MP4 影片');
       return;
     }
 
     setError('');
+    setFailure(null);
     onSelect(candidate);
   }
 
@@ -48,15 +48,15 @@ export function VideoPicker({ file, confirmed, onSelect }: VideoPickerProps) {
       {file ? (
         <>
           <p className="drop-label filename">{file.name}</p>
-          <p className="file-status">{confirmed ? '影片已選定，尚未傳送到伺服器' : '待上傳'}</p>
+          <p className="file-status">{confirmed ? '影片已上傳' : '待上傳'}</p>
         </>
-      ) : <p className="drop-label">拖放 MP4 影片到這裡</p>}
+      ) : <p className="drop-label">拖放一支 MP4 影片到這裡</p>}
       {error && <p className="error">{error}</p>}
     </div>
   );
 
   const chooseButton = (
-    <button type="button" className={`button ${confirmed ? 'button-outline' : 'button-primary'}`} aria-describedby={messageId} onClick={() => input.current?.click()}>
+    <button type="button" disabled={disabled} className={`button ${confirmed ? 'button-outline' : 'button-primary'}`} aria-describedby={messageId} onClick={() => input.current?.click()}>
       {file ? '更換影片' : '選擇影片'}
     </button>
   );
@@ -106,7 +106,13 @@ export function VideoPicker({ file, confirmed, onSelect }: VideoPickerProps) {
             {chooseButton}
           </>
         )}
-        {confirmed && previewUrl && (
+        {confirmed && previewUrl && (failure?.url === previewUrl ? (
+          <div className="preview-error" role="alert">
+            <strong>無法預覽這支影片</strong>
+            <p>{failure.message}</p>
+            <p>請按「更換影片」重選原檔，或將影片重新匯出為 H.264 格式的 MP4。</p>
+          </div>
+        ) : (
           <video
             key={previewUrl}
             className="video-preview"
@@ -115,13 +121,23 @@ export function VideoPicker({ file, confirmed, onSelect }: VideoPickerProps) {
             playsInline
             preload="metadata"
             src={previewUrl}
-            onError={() => setFailedPreviewUrl(previewUrl)}
+            onLoadedMetadata={({ currentTarget }) => {
+              if (!currentTarget.videoWidth) {
+                setFailure({ url: previewUrl, message: '瀏覽器沒有讀到可播放的影像。' });
+              }
+            }}
+            onError={({ currentTarget }) => {
+              const code = currentTarget.error?.code;
+              setFailure({
+                url: previewUrl,
+                message: code === 1 || code === 2
+                  ? '讀取中斷，請確認原檔仍可開啟。'
+                  : '瀏覽器可能不支援這支 MP4 的影片編碼，或檔案已損壞。',
+              });
+            }}
           />
-        )}
+        ))}
       </div>
-      {confirmed && previewUrl && failedPreviewUrl === previewUrl && (
-        <p className="error" role="alert">瀏覽器無法播放這支 MP4，請選擇另一支影片。</p>
-      )}
     </div>
   );
 }
