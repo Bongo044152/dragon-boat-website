@@ -1,27 +1,27 @@
 # 工作進度
 
-功能範圍與開發順序見 [SPEC.md](SPEC.md)。未合併的任務以工作分支中的 `STATUS.md` 為準。
+功能範圍與開發順序見 [SPEC.md](SPEC.md)。新工作與交接紀錄直接推送至 `main`。尚未帶入 `main` 的既有工作，暫時保留來源分支的交接入口。
 
 ## 進行中交接
 
-- **PC Demo 前端，待組員接手**。工作分支為 `codex/pc-demo-frontend`，已上傳的交接基準為 `42b5669`。先拉取遠端分支並讀取其中的 [STATUS.md](https://github.com/alanson123/dragon-boat-website/blob/codex/pc-demo-frontend/STATUS.md)。
+- **PC Demo 前端，待組員 B 接手**。目前程式在既有分支 `codex/pc-demo-frontend`，最新交接提交為 `840679c`。先讀取該分支的 [STATUS.md](https://github.com/Bongo044152/dragon-boat-website/blob/codex/pc-demo-frontend/STATUS.md)。
 - 目前可在本機選取 MP4、按下「上傳並分析」後播放原始影片並拖曳進度；前端仍待續作，實際上傳與分析待串接。接手後先依工作分支的 README 啟動，重跑目前的操作流程，再確認要完成的前端項目。
 
 ## 分工
 
-| 負責人 | 工作內容 | 狀態 | 分支或 PR | 驗證與下一步 |
+| 負責人 | 工作內容 | 狀態 | 所在分支 | 驗證與下一步 |
 | --- | --- | --- | --- | --- |
 | 組員 A（發起人） | PC Demo 前端 | 已推送目前版本，待交接 | `codex/pc-demo-frontend` | 詳見工作分支的交接紀錄。 |
-| 組員 B | 接手 PC Demo 前端 | 待接手 | `codex/pc-demo-frontend` | 啟動目前版本，確認接續項目後更新工作分支的進度。 |
+| 組員 B | 接手 PC Demo 前端 | 待接手 | `codex/pc-demo-frontend` | 先啟動既有分支的版本並確認接續項目，後續依新規則在 `main` 記錄進度。 |
 
 ## 暫停或交接紀錄
 
-每次停在中途時，在工作分支的 `STATUS.md` 更新工作列，並新增一筆交接紀錄。另一位組員與其使用的 Codex 或 Claude Code 先看最新相關紀錄，再從「接手第一步」繼續。
+每次暫停或換人時，更新工作列並新增一筆交接紀錄，隨程式一起提交到 `main`。另一位組員與其使用的 Codex 或 Claude Code 同步 `main` 後，從最新紀錄的「接手第一步」繼續。
 
 ### 交接範本
 
 - 日期、負責人與任務：
-- 工作分支、最新可取得的 commit 或 PR：
+- 接手人與最新可取得的提交：
 - 本機尚未提交或推送的變更：
 - 已完成、目前做到哪、相關檔案：
 - 已驗證的操作或指令、結果、尚待驗證之處：

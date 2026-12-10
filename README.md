@@ -8,21 +8,20 @@
 2. 下載儲存庫並進入專案目錄。已經有本機副本的人直接進入該目錄即可。
 
    ```powershell
-   git clone https://github.com/alanson123/dragon-boat-website.git
+   git clone https://github.com/Bongo044152/dragon-boat-website.git
    cd dragon-boat-website
    ```
 
 3. 先看 [STATUS.md 的進行中交接](STATUS.md#進行中交接)，再讀 [SPEC.md](SPEC.md) 和 [AGENTS.md](AGENTS.md)。Claude Code 透過 [CLAUDE.md](CLAUDE.md) 載入共用規則。
-4. 新任務從最新的 `main` 建立工作分支，把範例中的 `first-task` 換成你的任務名稱。若接手既有任務，從 `STATUS.md` 記錄的分支或 PR 繼續。
+4. 確認工作區狀態，切到 `main` 並同步。接手舊分支時依 `STATUS.md` 的交接入口處理。
 
    ```powershell
    git status --short --branch
    git switch main
-   git pull --ff-only
-   git switch -c codex/first-task
+   git pull --ff-only origin main
    ```
 
-5. 在 `STATUS.md` 登記自己的任務。中途暫停時填寫交接紀錄。完成後記錄驗證結果，並依照協作流程開 Pull Request 供另一位組員檢查。
+5. 在 `STATUS.md` 登記任務。完成或中途交接時，寫下進度、驗證結果和接手第一步，把交接紀錄和程式一起提交，再執行 `git push origin main`。
 
 ## 啟動 Demo
 
@@ -32,7 +31,7 @@
 
 - `README.md`、`SPEC.md`、`STATUS.md`、`AGENTS.md` 分別提供起步說明、功能規格、工作交接和 Codex 協作指引。
 - `.gitignore` 忽略本機環境變數、套件依賴、建置產物、本機資料庫及執行時產生的影片。部署所需的範例 MP4 可隨前端放在素材目錄。
-- `.gitattributes` 和 `.editorconfig` 統一跨平台的換行與文字編輯設定。`.github/pull_request_template.md` 提供 PR 說明格式。
+- `.gitattributes` 和 `.editorconfig` 統一跨平台的換行與文字編輯設定。
 - [SPEC.md](SPEC.md) 的技術選型採 React、TypeScript、Vite 前端，登入階段加入 FastAPI 與 SQLite。目錄已備妥，開始實作時再加入對應的套件設定、鎖定檔及啟動步驟。
 
 ```text
