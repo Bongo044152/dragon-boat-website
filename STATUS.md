@@ -11,6 +11,12 @@
 
 ## 暫停或交接紀錄
 
+### 2026-12-10｜前端 Docker 環境
+
+- 已加入根目錄的 `compose.yaml` 與 `frontend/Dockerfile`。Node.js 依鎖定檔建置，Nginx 在容器中提供靜態檔案。
+- 已在 Windows 的 Docker Desktop（WSL 2）通過 `docker compose config --quiet` 與 `docker compose up --build -d`。Nginx 回傳 HTTP 200，Chrome 已確認頁面渲染、能選取 MP4，且選檔後可按「上傳並分析」。
+- 接手第一步：執行 `docker compose up --build -d`，開啟 `http://127.0.0.1:8080`。
+
 每次停在中途時，在工作列更新狀態，並在下方新增一筆交接紀錄。另一位組員與其使用的 Codex 或 Claude Code 先看最新相關紀錄，再從「接手第一步」繼續。
 
 ### 2026-12-10｜第一階段 PC Demo 前端

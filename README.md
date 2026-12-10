@@ -25,6 +25,19 @@
 
 ## 啟動 Demo
 
+### 使用 Docker
+
+啟動 Docker Desktop（Windows 使用 Linux 容器），或使用已安裝 Docker Engine 與 Compose 的 Linux。從儲存庫根目錄執行：
+
+```sh
+docker compose up --build -d
+docker compose ps
+```
+
+開啟 [http://127.0.0.1:8080](http://127.0.0.1:8080)。服務使用 Nginx 提供正式建置的前端，只綁定本機。修改程式後再次執行 `docker compose up --build -d`，停止則執行 `docker compose down`。登入後端與模型服務會在對應階段加入。
+
+### 使用 Vite 開發
+
 前端需要 Node.js 22.12 或更新版本。從儲存庫根目錄執行：
 
 ```powershell
