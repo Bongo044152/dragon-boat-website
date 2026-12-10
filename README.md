@@ -25,6 +25,34 @@
 
 ## 啟動 Demo
 
+### 使用 YOLO11n CPU 模型（Docker）
+
+從團隊取得 `infer_sg11.py` 和 `paddle_pose_n3f960_s3_ep98.pt`，把兩個檔案放在同一個目錄。將下方範例的 `DRAGON_MODEL_DIR` 換成你電腦或部署主機的實際路徑，再從儲存庫根目錄加入模型 Compose 設定。
+
+```powershell
+$env:DRAGON_MODEL_DIR = 'D:\yolo11n-pose_v1\yolo11n-pose_v1'
+docker compose -f compose.yaml -f compose.model.yaml up --build -d
+```
+
+模型目錄以唯讀方式掛載。PyTorch CPU 版與模型套件裝在容器內的 `/opt/model-venv`。轉接腳本把網站提供的輸入、輸出路徑轉成模型所需的參數，疊圖 MP4 交回網站，暫存 CSV 則隨暫存目錄清理。沿用下方的 Docker 帳號與 HTTPS 設定。在本機使用 HTTP 時，需另外在容器環境設定 `DRAGON_LOCAL_HTTP=1`。
+
+### 改用 NVIDIA GPU 推論
+
+確認 Docker 可以存取 NVIDIA GPU。沿用同一個模型目錄與 Compose 專案名稱，並加上 `compose.gpu.yaml`，即可保留原有的測試帳號與資料 volume。以下是本機 HTTP 測試的 PowerShell 指令。
+
+```powershell
+$env:DRAGON_MODEL_DIR = 'D:\yolo11n-pose_v1\yolo11n-pose_v1'
+$env:DRAGON_PORT = '8082'
+@'
+services:
+  web:
+    environment:
+      DRAGON_LOCAL_HTTP: "1"
+'@ | docker compose -p dragon-boat-pose-test -f compose.yaml -f compose.model.yaml -f compose.gpu.yaml -f - up --build -d
+```
+
+在 [本機 Demo](http://127.0.0.1:8082/) 登入後上傳影片。模型用 CUDA，FFmpeg 維持原有編碼流程。容器日誌會列出 GPU 名稱與模型配置的 GPU 記憶體。GPU 設定不可用時，任務會回報失敗。正式 HTTPS 部署省略本機 HTTP 覆寫。
+
 ### 使用 Docker
 
 啟動 Docker Desktop（Windows 使用 Linux 容器），或使用已安裝 Docker Engine 與 Compose 的 Linux。從儲存庫根目錄執行：
@@ -50,7 +78,7 @@ npm.cmd run dev
 
 在 Chrome 或 Edge 開啟終端機顯示的本機網址。「影片分析」區支援點按和拖放 MP4，選好後在原選檔區顯示檔名與「待上傳」。接上推論後，分析產出的影片會在同一張卡片內播放。正式建置請執行 `npm.cmd run build`。若不在 Windows，指令中的 `npm.cmd` 可改成 `npm`。
 
-登入後選擇一支 MP4，再按「上傳影片」。伺服器接收檔案後，頁面會顯示原片預覽和「模型尚未接入」。開發測試請使用合成影片或團隊授權的影片。
+登入後選擇一支 MP4，再按「上傳影片」。原本選檔的位置會顯示排隊或分析狀態及動態進度條，完成後在同一位置換成軌跡結果播放器。開發測試請使用合成影片或團隊授權的影片。
 
 網站入口會查詢登入狀態。未登入時會顯示登入頁，不需要加 `?login`。
 

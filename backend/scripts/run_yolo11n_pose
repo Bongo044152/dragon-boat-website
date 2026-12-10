@@ -1,0 +1,43 @@
+#!/opt/model-venv/bin/python
+"""Adapt the website's input and output paths to the model's CLI."""
+import os
+import runpy
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+
+def main():
+    if len(sys.argv) != 3:
+        raise SystemExit("Usage: run-yolo11n-pose INPUT.mp4 OUTPUT.mp4")
+
+    source, destination = map(Path, sys.argv[1:])
+    model = Path("/opt/dragon-model")
+    require_cuda = os.getenv("DRAGON_REQUIRE_CUDA") == "1"
+    if require_cuda:
+        import torch
+
+        if not torch.cuda.is_available():
+            raise RuntimeError("GPU inference was requested, but PyTorch cannot use CUDA")
+        print(f"YOLO CUDA device: {torch.cuda.get_device_name(0)}", flush=True)
+    with TemporaryDirectory(prefix="yolo-", dir=destination.parent) as work:
+        prefix = Path(work) / "overlay"
+        script = model / "infer_sg11.py"
+        sys.argv = [
+            str(script),
+            str(model / "paddle_pose_n3f960_s3_ep98.pt"), str(source), str(prefix),
+        ]
+        runpy.run_path(str(script), run_name="__main__")
+        if require_cuda:
+            peak_bytes = torch.cuda.max_memory_allocated(0)
+            if not peak_bytes:
+                raise RuntimeError("The model did not allocate GPU memory")
+            print(f"YOLO CUDA peak allocation: {peak_bytes / 1024**2:.0f} MiB", flush=True)
+        video = prefix.with_suffix(".mp4")
+        if video.stat().st_size == 0:
+            raise OSError("The model returned an empty video")
+        video.replace(destination)
+
+
+if __name__ == "__main__":
+    main()

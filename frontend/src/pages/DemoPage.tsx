@@ -2,12 +2,12 @@ import { useEffect, useState } from 'react';
 import { VideoPicker } from '../components/VideoPicker';
 
 type Job = { id: string; status: string; video_url?: string };
-const messages: Record<string, string> = {
-  awaiting_model: '已收到影片。模型尚未接入，目前未執行分析。',
-  queued: '已上傳，等待分析。',
-  processing: '影片分析中，請稍候。',
-  failed: '分析失敗。請重新上傳，或更換影片後再試。',
-  succeeded: '分析結果已就緒。',
+const jobStates: Record<string, { title: string; detail: string }> = {
+  awaiting_model: { title: '影片已收件', detail: '目前未啟用模型，這支影片尚未進入分析佇列。' },
+  queued: { title: '排隊中', detail: '伺服器已收到影片。輪到這支影片時，系統會自動開始分析。' },
+  processing: { title: '分析中…', detail: '模型正在處理這支影片。完成後，這裡會顯示軌跡影片。' },
+  failed: { title: '分析失敗', detail: '請重新上傳，或更換影片後再試。' },
+  succeeded: { title: '分析完成', detail: '軌跡影片已就緒。' },
 };
 
 export function DemoPage() {
@@ -17,20 +17,27 @@ export function DemoPage() {
   const [error, setError] = useState('');
   const [job, setJob] = useState<Job | null>(null);
   const [statusError, setStatusError] = useState('');
+  const [lastChecked, setLastChecked] = useState<Date | null>(null);
+  const active = job?.status === 'queued' || job?.status === 'processing';
+  const state = job && jobStates[job.status];
+  const resultUrl = job?.status === 'succeeded' ? job.video_url : undefined;
 
   useEffect(() => {
     if (!job || !['queued', 'processing'].includes(job.status)) return;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
-        const response = await fetch(`/api/jobs/${job.id}`, { signal: controller.signal });
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]);
+        const response = await fetch(`/api/jobs/${job.id}`, { signal });
         if (response.status === 401) {
           window.location.reload();
           return;
         }
         if (!response.ok) throw new Error();
         const updated = await response.json();
+        if (controller.signal.aborted) return;
         setStatusError('');
+        setLastChecked(new Date());
         setJob(updated);
       } catch {
         if (!controller.signal.aborted) {
@@ -50,6 +57,8 @@ export function DemoPage() {
     }
     setUploading(true);
     setError('');
+    setStatusError('');
+    setLastChecked(null);
     try {
       const response = await fetch('/api/jobs', {
         method: 'POST',
@@ -88,13 +97,30 @@ export function DemoPage() {
           setConfirmed(false);
           setJob(null);
           setStatusError('');
+          setLastChecked(null);
           setError('');
-        }} />
-        <section className="result-section" aria-labelledby="result-heading">
-          <h3 id="result-heading">分析結果</h3>
-          <p role="status">{statusError || (job ? messages[job.status] : '軌跡影片會在分析完成後顯示於此。')}</p>
-          {job?.video_url && <video className="video-preview" aria-label="分析結果影片" controls playsInline preload="metadata" src={job.video_url} />}
-        </section>
+        }}>
+          {resultUrl ? (
+            <video className="video-preview" aria-label="船槳軌跡影片" controls playsInline preload="metadata" src={resultUrl} />
+          ) : state && (
+            <div className="job-status">
+              <div role="status">
+                <strong className="job-status-title">{state.title}</strong>
+                <p>{state.detail}</p>
+                {statusError && <p className="job-status-warning">上方為最後已知狀態。{statusError}</p>}
+              </div>
+              {active && (
+                <>
+                  {!statusError && <progress aria-label={state.title} />}
+                  <p className="job-status-meta">
+                    {statusError ? '狀態查詢暫時中斷' : '此頁會自動查詢狀態'}
+                    {lastChecked && <> · 上次確認 <time dateTime={lastChecked.toISOString()}>{lastChecked.toLocaleTimeString('zh-TW', { hour12: false })}</time></>}
+                  </p>
+                </>
+              )}
+            </div>
+          )}
+        </VideoPicker>
       </section>
     </main>
   );

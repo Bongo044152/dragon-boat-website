@@ -1,45 +1,33 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 
 type VideoPickerProps = {
   file: File | null;
   confirmed: boolean;
   disabled?: boolean;
+  children?: ReactNode;
   onSelect: (file: File | null) => void;
 };
 
-export function VideoPicker({ file, confirmed, disabled, onSelect }: VideoPickerProps) {
+export function VideoPicker({ file, confirmed, disabled, children, onSelect }: VideoPickerProps) {
   const input = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState('');
-  const [previewUrl, setPreviewUrl] = useState('');
-  const [failure, setFailure] = useState<{ url: string; message: string } | null>(null);
   const messageId = useId();
-
-  useEffect(() => {
-    if (!file || !confirmed) {
-      setPreviewUrl('');
-      return;
-    }
-
-    const url = URL.createObjectURL(file);
-    setPreviewUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [file, confirmed]);
 
   function selectFiles(files: FileList | null) {
     if (disabled || !files?.length) return;
 
     const candidate = files[0];
     if (files.length > 1 || !/\.mp4$/i.test(candidate.name)) {
-      // 換檔失敗時取消待上傳的舊檔，已確認的預覽則保留。
+      // 換檔失敗時取消待上傳的舊檔，已上傳的任務則保留。
       if (!confirmed) onSelect(null);
       setError(files.length > 1 ? '一次只能選擇一支 MP4 影片' : '請選擇 MP4 影片');
       return;
     }
 
     setError('');
-    setFailure(null);
     onSelect(candidate);
   }
 
@@ -74,70 +62,41 @@ export function VideoPicker({ file, confirmed, disabled, onSelect }: VideoPicker
           event.currentTarget.value = '';
         }}
       />
-      {confirmed && <div className="video-toolbar">{selectionInfo}{chooseButton}</div>}
-      <div
-        className={`drop-zone${confirmed ? ' video-only' : ''}${dragging ? ' is-dragging' : ''}`}
-        onDragEnter={(event) => {
-          if (!event.dataTransfer.types.includes('Files')) return;
-          event.preventDefault();
-          dragDepth.current += 1;
-          setDragging(true);
-        }}
-        onDragOver={(event) => {
-          if (!event.dataTransfer.types.includes('Files')) return;
-          event.preventDefault();
-          event.dataTransfer.dropEffect = 'copy';
-        }}
-        onDragLeave={() => {
-          dragDepth.current = Math.max(0, dragDepth.current - 1);
-          if (dragDepth.current === 0) setDragging(false);
-        }}
-        onDrop={(event) => {
-          event.preventDefault();
-          dragDepth.current = 0;
-          setDragging(false);
-          selectFiles(event.dataTransfer.files);
-        }}
-      >
-        {!confirmed && (
-          <>
-            <span className="upload-symbol" aria-hidden="true">↑</span>
-            {selectionInfo}
-            {chooseButton}
-          </>
-        )}
-        {confirmed && previewUrl && (failure?.url === previewUrl ? (
-          <div className="preview-error" role="alert">
-            <strong>無法預覽這支影片</strong>
-            <p>{failure.message}</p>
-            <p>請按「更換影片」重選原檔，或將影片重新匯出為 H.264 格式的 MP4。</p>
-          </div>
-        ) : (
-          <video
-            key={previewUrl}
-            className="video-preview"
-            aria-label="原始影片預覽"
-            controls
-            playsInline
-            preload="metadata"
-            src={previewUrl}
-            onLoadedMetadata={({ currentTarget }) => {
-              if (!currentTarget.videoWidth) {
-                setFailure({ url: previewUrl, message: '瀏覽器沒有讀到可播放的影像。' });
-              }
-            }}
-            onError={({ currentTarget }) => {
-              const code = currentTarget.error?.code;
-              setFailure({
-                url: previewUrl,
-                message: code === 1 || code === 2
-                  ? '讀取中斷，請確認原檔仍可開啟。'
-                  : '瀏覽器可能不支援這支 MP4 的影片編碼，或檔案已損壞。',
-              });
-            }}
-          />
-        ))}
-      </div>
+      {confirmed ? (
+        <>
+          <div className="video-toolbar">{selectionInfo}{chooseButton}</div>
+          <div className="video-stage">{children}</div>
+        </>
+      ) : (
+        <div
+          className={`drop-zone${dragging ? ' is-dragging' : ''}`}
+          onDragEnter={(event) => {
+            if (!event.dataTransfer.types.includes('Files')) return;
+            event.preventDefault();
+            dragDepth.current += 1;
+            setDragging(true);
+          }}
+          onDragOver={(event) => {
+            if (!event.dataTransfer.types.includes('Files')) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'copy';
+          }}
+          onDragLeave={() => {
+            dragDepth.current = Math.max(0, dragDepth.current - 1);
+            if (dragDepth.current === 0) setDragging(false);
+          }}
+          onDrop={(event) => {
+            event.preventDefault();
+            dragDepth.current = 0;
+            setDragging(false);
+            selectFiles(event.dataTransfer.files);
+          }}
+        >
+          <span className="upload-symbol" aria-hidden="true">↑</span>
+          {selectionInfo}
+          {chooseButton}
+        </div>
+      )}
     </div>
   );
 }

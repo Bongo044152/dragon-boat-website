@@ -1,0 +1,10 @@
+services:
+  web:
+    image: dragon-boat-web:pose-gpu
+    build:
+      args:
+        DRAGON_TORCH_VARIANT: cu126
+    environment:
+      DRAGON_REQUIRE_CUDA: "1"
+      CUDA_VISIBLE_DEVICES: "0"
+    gpus: all

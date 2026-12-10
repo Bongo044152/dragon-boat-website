@@ -1,0 +1,12 @@
+services:
+  web:
+    image: dragon-boat-web:pose-cpu
+    build:
+      target: model
+    environment:
+      DRAGON_MODEL_EXECUTABLE: /usr/local/bin/run-yolo11n-pose
+    volumes:
+      - type: bind
+        source: ${DRAGON_MODEL_DIR:?Set DRAGON_MODEL_DIR to the model folder}
+        target: /opt/dragon-model
+        read_only: true

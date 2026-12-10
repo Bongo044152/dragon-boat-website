@@ -7,7 +7,7 @@ COPY frontend/src ./src
 COPY frontend/public ./public
 RUN npm run build
 
-FROM python:3.13-slim-bookworm
+FROM python:3.13-slim-bookworm AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 dragon \
@@ -22,3 +22,17 @@ ENV DRAGON_DB=/data/accounts.sqlite3 DRAGON_UPLOAD_DIR=/data/uploads PYTHONUNBUF
 USER dragon
 EXPOSE 8000
 CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+
+FROM runtime AS model
+USER root
+ARG DRAGON_TORCH_VARIANT=cpu
+COPY backend/requirements-model.txt /tmp/requirements-model.txt
+RUN python -m venv /opt/model-venv \
+    && /opt/model-venv/bin/python -m pip install --no-cache-dir \
+        --index-url "https://download.pytorch.org/whl/${DRAGON_TORCH_VARIANT}" torch==2.11.0 torchvision==0.26.0 \
+    && /opt/model-venv/bin/python -m pip install --no-cache-dir -r /tmp/requirements-model.txt
+COPY --chmod=755 backend/scripts/run_yolo11n_pose /usr/local/bin/run-yolo11n-pose
+ENV YOLO_CONFIG_DIR=/tmp/ultralytics
+USER dragon
+
+FROM runtime AS web
