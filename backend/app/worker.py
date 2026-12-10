@@ -15,13 +15,17 @@ logger = logging.getLogger("uvicorn.error")
 def claim_job():
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
-        job = db.execute("SELECT id FROM jobs WHERE status = 'queued' ORDER BY rowid LIMIT 1").fetchone()
+        job = db.execute("SELECT id, shadow_scale FROM jobs WHERE status = 'queued' ORDER BY rowid LIMIT 1").fetchone()
         if job:
-            db.execute("UPDATE jobs SET status = 'processing' WHERE id = ?", job)
-            return job[0]
+            db.execute("UPDATE jobs SET status = 'processing' WHERE id = ?", (job[0],))
+            return (job[0], job[1], False)
+        redraw = db.execute("SELECT id, redraw_scale FROM jobs WHERE redraw_status = 'queued' ORDER BY rowid LIMIT 1").fetchone()
+        if redraw:
+            db.execute("UPDATE jobs SET redraw_status = 'processing' WHERE id = ?", (redraw[0],))
+            return (redraw[0], redraw[1], True)
 
 
-def run_job(executable, job_id):
+def run_job(executable, job_id, shadow_scale, redraw):
     folder = job_folder(job_id)
     raw = folder / "model-output.mp4"
     temporary = folder / "result.tmp.mp4"
@@ -29,7 +33,14 @@ def run_job(executable, job_id):
         # 引數以陣列傳遞。執行檔由部署者設定，瀏覽器只提供影片。
         command = [sys.executable, executable] if Path(executable).suffix == ".py" else [executable]
         subprocess.run([*command, str(folder / "input.mp4"), str(raw)],
-                       check=True, timeout=900, stdin=subprocess.DEVNULL)
+                       check=True, timeout=900, stdin=subprocess.DEVNULL,
+                       env={**os.environ, "DRAGON_SHADOW_SCALE": str(shadow_scale),
+                            "DRAGON_REDRAW_ONLY": "1" if redraw else "0"})
+        if redraw:
+            if not raw.stat().st_size:
+                raise OSError("Empty redraw")
+            raw.replace(folder / "result.mp4")
+            return
         subprocess.run([
             "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-y", "-i", str(raw),
             "-map", "0:V:0", "-map", "0:a:0?", "-c:v", "libx264", "-pix_fmt", "yuv420p",
@@ -46,16 +57,22 @@ def run_job(executable, job_id):
 def work(executable, stop):
     while not stop.is_set():
         try:
-            job_id = claim_job()
-            if job_id:
+            job = claim_job()
+            if job:
+                job_id, shadow_scale, redraw = job
                 status = "failed"
                 try:
-                    run_job(executable, job_id)
+                    run_job(executable, job_id, shadow_scale, redraw)
                     status = "succeeded"
                 except (OSError, subprocess.SubprocessError):
                     logger.exception("Analysis failed for job %s", job_id)
                 with database() as db:
-                    db.execute("UPDATE jobs SET status = ? WHERE id = ?", (status, job_id))
+                    if redraw and status == "succeeded":
+                        db.execute("UPDATE jobs SET shadow_scale = ?, redraw_status = NULL WHERE id = ?", (shadow_scale, job_id))
+                    elif redraw:
+                        db.execute("UPDATE jobs SET redraw_status = 'failed' WHERE id = ?", (job_id,))
+                    else:
+                        db.execute("UPDATE jobs SET status = ? WHERE id = ?", (status, job_id))
                 continue
         except Exception:
             logger.exception("Analysis worker could not process its queue")
@@ -68,5 +85,6 @@ def start_worker():
         # 部署以單一 Uvicorn worker 執行。中斷的任務可由使用者重試。
         with database() as db:
             db.execute("UPDATE jobs SET status = 'failed' WHERE status = 'processing'")
+            db.execute("UPDATE jobs SET redraw_status = 'queued' WHERE redraw_status = 'processing'")
         Thread(target=work, args=(executable, stop), daemon=True).start()
     return stop

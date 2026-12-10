@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import uuid
 from pathlib import Path
+from urllib.parse import unquote
 
 from fastapi import HTTPException, Request
 from starlette.concurrency import run_in_threadpool
@@ -23,10 +24,29 @@ def job_folder(job_id):
 
 def initialize_jobs():
     with database() as db:
+        db.execute("BEGIN IMMEDIATE")
         db.execute("""
             CREATE TABLE IF NOT EXISTS jobs (
                 id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(username),
                 status TEXT NOT NULL, size_bytes INTEGER NOT NULL
+            )
+        """)
+        columns = {column[1] for column in db.execute("PRAGMA table_info(jobs)")}
+        if "shadow_scale" not in columns:
+            db.execute("ALTER TABLE jobs ADD COLUMN shadow_scale INTEGER NOT NULL DEFAULT 100")
+        if "redraw_scale" not in columns:
+            db.execute("ALTER TABLE jobs ADD COLUMN redraw_scale INTEGER")
+        if "redraw_status" not in columns:
+            db.execute("ALTER TABLE jobs ADD COLUMN redraw_status TEXT")
+        if "filename" not in columns:
+            db.execute("ALTER TABLE jobs ADD COLUMN filename TEXT")
+        if "created_at" not in columns:
+            db.execute("ALTER TABLE jobs ADD COLUMN created_at TEXT")
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS job_feedback (
+                job_id TEXT PRIMARY KEY REFERENCES jobs(id),
+                vote TEXT NOT NULL, tags TEXT NOT NULL, reason TEXT NOT NULL,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
         """)
 
@@ -62,18 +82,28 @@ def check_video(path: Path):
         raise HTTPException(422, "無法讀取 MP4 的影像，請檢查檔案或重新匯出。")
 
 
-def save_job(job_id, owner, size):
+def check_queue_capacity(db):
+    count = db.execute("""
+        SELECT count(*) FROM jobs WHERE status IN ('queued', 'processing')
+        OR redraw_status IN ('queued', 'processing')
+    """).fetchone()[0]
+    if count >= MAX_PENDING_JOBS:
+        raise HTTPException(503, "分析佇列已滿，請稍後再上傳。")
+
+
+def save_job(job_id, owner, size, shadow_scale, filename):
     status = "queued" if os.getenv("DRAGON_MODEL_EXECUTABLE") else "awaiting_model"
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
-        count = db.execute("SELECT count(*) FROM jobs WHERE status IN ('queued', 'processing')").fetchone()[0]
-        if count >= MAX_PENDING_JOBS:
-            raise HTTPException(503, "分析佇列已滿，請稍後再上傳。")
-        db.execute("INSERT INTO jobs VALUES (?, ?, ?, ?)", (job_id, owner, status, size))
+        check_queue_capacity(db)
+        db.execute("""
+            INSERT INTO jobs(id, owner, status, size_bytes, shadow_scale, filename, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+        """, (job_id, owner, status, size, shadow_scale, filename))
     return status
 
 
-async def receive_video(request: Request, owner: str):
+async def receive_video(request: Request, owner: str, shadow_scale: int):
     if request.headers.get("sec-fetch-site") == "cross-site":
         raise HTTPException(403, "請從本站上傳。")
     if request.headers.get("content-type") != "video/mp4":
@@ -84,6 +114,9 @@ async def receive_video(request: Request, owner: str):
         raise HTTPException(503, "目前有其他影片正在上傳，請稍後再試。")
 
     job_id = uuid.uuid4().hex
+    # 用於畫面顯示，磁碟上的檔名仍由伺服器決定。
+    filename = unquote(request.headers.get("x-video-name", "")[:4096])
+    filename = "".join(char for char in filename if char.isprintable()).strip()[:255] or None
     folder = job_folder(job_id)
     path = folder / "input.mp4"
     async with UPLOAD_LIMIT:
@@ -101,21 +134,67 @@ async def receive_video(request: Request, owner: str):
             if not size:
                 raise HTTPException(422, "影片是空檔案。")
             await run_in_threadpool(check_video, path)
-            status = await run_in_threadpool(save_job, job_id, owner, size)
+            status = await run_in_threadpool(save_job, job_id, owner, size, shadow_scale, filename)
             stored = True
         except OSError as exc:
             raise HTTPException(503, "伺服器無法儲存或讀取影片。") from exc
         finally:
             if not stored:
                 shutil.rmtree(folder, ignore_errors=True)
-    return {"id": job_id, "status": status}
+    return {"id": job_id, "status": status, "filename": filename}
+
+
+def list_jobs(owner, limit, offset):
+    with database() as db:
+        rows = db.execute("""
+            SELECT id, status, filename, created_at FROM jobs
+            WHERE owner = ? ORDER BY rowid DESC LIMIT ? OFFSET ?
+        """, (owner, limit + 1, offset)).fetchall()
+    return {
+        "items": [dict(zip(("id", "status", "filename", "created_at"), row)) for row in rows[:limit]],
+        "has_more": len(rows) > limit,
+    }
 
 
 def get_job(job_id, owner):
     with database() as db:
-        row = db.execute("SELECT status, size_bytes FROM jobs WHERE id = ? AND owner = ?",
+        row = db.execute("SELECT status, size_bytes, shadow_scale, redraw_status, filename FROM jobs WHERE id = ? AND owner = ?",
                          (job_id, owner)).fetchone()
     if row is None:
         raise HTTPException(404, "找不到這次的影片任務。")
-    return {"id": job_id, "status": row[0], "size_bytes": row[1],
-            "video_url": f"/api/jobs/{job_id}/video" if row[0] == "succeeded" else None}
+    status, size, shadow_scale, redraw_status, filename = row
+    return {
+        "id": job_id, "status": status, "size_bytes": size, "filename": filename,
+        "shadow_scale": shadow_scale, "redraw_status": redraw_status,
+        "can_redraw": status == "succeeded" and (job_folder(job_id) / "paddle-points.csv").is_file(),
+        "video_url": f"/api/jobs/{job_id}/video?shadow={shadow_scale}" if status == "succeeded" else None,
+    }
+
+
+def request_redraw(job_id, owner, scale):
+    job = get_job(job_id, owner)
+    if not job["can_redraw"] or not os.getenv("DRAGON_MODEL_EXECUTABLE"):
+        raise HTTPException(409, "這筆影片沒有可用的推論座標，請重新上傳。")
+    with database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        current, status = db.execute(
+            "SELECT shadow_scale, redraw_status FROM jobs WHERE id = ?", (job_id,)
+        ).fetchone()
+        if status in ("queued", "processing"):
+            raise HTTPException(409, "槳影正在更新，請稍候。")
+        if current != scale:
+            check_queue_capacity(db)
+            db.execute("UPDATE jobs SET redraw_scale = ?, redraw_status = 'queued' WHERE id = ?", (scale, job_id))
+    return get_job(job_id, owner)
+
+
+def save_feedback(job_id, owner, vote, tags, reason):
+    if get_job(job_id, owner)["status"] != "succeeded":
+        raise HTTPException(409, "分析完成後才能送出反饋。")
+    cleaned_tags = list(dict.fromkeys(tag.strip() for tag in tags if tag.strip()))
+    with database() as db:
+        db.execute("""
+            INSERT INTO job_feedback(job_id, vote, tags, reason) VALUES (?, ?, ?, ?)
+            ON CONFLICT(job_id) DO UPDATE SET vote=excluded.vote, tags=excluded.tags,
+            reason=excluded.reason, updated_at=CURRENT_TIMESTAMP
+        """, (job_id, vote, json.dumps(cleaned_tags, ensure_ascii=False), reason.strip()))

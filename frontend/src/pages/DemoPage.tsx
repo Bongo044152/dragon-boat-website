@@ -1,7 +1,17 @@
 import { useEffect, useState } from 'react';
 import { VideoPicker } from '../components/VideoPicker';
+import { ResultPlayer } from '../components/ResultPlayer';
+import { JobHistory } from '../components/JobHistory';
 
-type Job = { id: string; status: string; video_url?: string };
+type Job = {
+  id: string;
+  status: string;
+  video_url?: string;
+  filename?: string | null;
+  shadow_scale?: number;
+  can_redraw?: boolean;
+  redraw_status?: 'queued' | 'processing' | 'failed' | null;
+};
 const jobStates: Record<string, { title: string; detail: string }> = {
   awaiting_model: { title: '影片已收件', detail: '目前未啟用模型，這支影片尚未進入分析佇列。' },
   queued: { title: '排隊中', detail: '伺服器已收到影片。輪到這支影片時，系統會自動開始分析。' },
@@ -18,12 +28,15 @@ export function DemoPage() {
   const [job, setJob] = useState<Job | null>(null);
   const [statusError, setStatusError] = useState('');
   const [lastChecked, setLastChecked] = useState<Date | null>(null);
+  const [historyVersion, setHistoryVersion] = useState(0);
+  const [openingHistory, setOpeningHistory] = useState(false);
   const active = job?.status === 'queued' || job?.status === 'processing';
+  const redrawing = job?.redraw_status === 'queued' || job?.redraw_status === 'processing';
   const state = job && jobStates[job.status];
   const resultUrl = job?.status === 'succeeded' ? job.video_url : undefined;
 
   useEffect(() => {
-    if (!job || !['queued', 'processing'].includes(job.status)) return;
+    if (!job || (!active && !redrawing)) return;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
@@ -39,6 +52,7 @@ export function DemoPage() {
         setStatusError('');
         setLastChecked(new Date());
         setJob(updated);
+        if (updated.status !== job.status) setHistoryVersion((version) => version + 1);
       } catch {
         if (!controller.signal.aborted) {
           setStatusError('暫時無法查詢狀態，將自動重試。');
@@ -47,7 +61,30 @@ export function DemoPage() {
       }
     }, 2000);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [job]);
+  }, [job, active, redrawing]);
+
+  async function openHistory(id: string) {
+    setOpeningHistory(true);
+    setError('');
+    try {
+      const response = await fetch(`/api/jobs/${id}`);
+      if (response.status === 401) {
+        window.location.reload();
+        return;
+      }
+      if (!response.ok) throw new Error();
+      const saved = await response.json();
+      setInputFile(null);
+      setConfirmed(true);
+      setStatusError('');
+      setLastChecked(null);
+      setJob(saved);
+    } catch {
+      setError('無法開啟這筆推論紀錄，請重新選擇。');
+    } finally {
+      setOpeningHistory(false);
+    }
+  }
 
   async function upload() {
     if (!inputFile || uploading || (confirmed && job?.status !== 'failed')) return;
@@ -62,7 +99,7 @@ export function DemoPage() {
     try {
       const response = await fetch('/api/jobs', {
         method: 'POST',
-        headers: { 'Content-Type': 'video/mp4' },
+        headers: { 'Content-Type': 'video/mp4', 'X-Video-Name': encodeURIComponent(inputFile.name) },
         body: inputFile,
       });
       if (response.status === 413) throw new Error('影片超過伺服器的上傳大小限制。');
@@ -71,6 +108,7 @@ export function DemoPage() {
       if (!['awaiting_model', 'queued'].includes(job.status) || typeof job.id !== 'string') throw new Error('無法確認上傳結果。');
       setJob(job);
       setConfirmed(true);
+      setHistoryVersion((version) => version + 1);
     } catch (reason) {
       setError(reason instanceof Error && !(reason instanceof TypeError || reason instanceof SyntaxError)
         ? reason.message : '無法完成上傳，請確認連線後再試一次。');
@@ -86,13 +124,16 @@ export function DemoPage() {
         <div className="section-heading">
           <h2 id="input-heading">影片分析</h2>
           <div className="submit-row">
-            <button type="button" className="button button-primary" disabled={!inputFile || (confirmed && job?.status !== 'failed') || uploading} onClick={() => void upload()}>
+            <button type="button" className="button button-primary" disabled={!inputFile || (confirmed && job?.status !== 'failed') || uploading || openingHistory} onClick={() => void upload()}>
               {uploading ? '上傳與檢查中…' : job?.status === 'failed' ? '重新上傳' : '上傳影片'}
             </button>
           </div>
         </div>
+        <JobHistory selected={job?.id ?? ''} status={job?.status} version={historyVersion}
+          disabled={uploading || openingHistory} onSelect={(id) => void openHistory(id)} />
         {error && <p className="error" role="alert">{error}</p>}
-        <VideoPicker file={inputFile} confirmed={confirmed} disabled={uploading} onSelect={(file) => {
+        <VideoPicker file={inputFile} uploadedName={job ? job.filename || `影片 ${job.id.slice(0, 8)}` : undefined}
+          confirmed={confirmed} disabled={uploading || openingHistory} onSelect={(file) => {
           setInputFile(file);
           setConfirmed(false);
           setJob(null);
@@ -100,8 +141,23 @@ export function DemoPage() {
           setLastChecked(null);
           setError('');
         }}>
-          {resultUrl ? (
-            <video className="video-preview" aria-label="船槳軌跡影片" controls playsInline preload="metadata" src={resultUrl} />
+          {resultUrl && job ? (
+            <ResultPlayer key={job.id} jobId={job.id} src={resultUrl}
+              shadowScale={job.shadow_scale ?? 100} canRedraw={job.can_redraw ?? false}
+              redrawStatus={job.redraw_status} statusError={redrawing ? statusError : ''}
+              onRedraw={async (scale) => {
+                const response = await fetch(`/api/jobs/${job.id}/shadow`, {
+                  method: 'PUT', headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ scale }),
+                });
+                if (response.status === 401) {
+                  window.location.reload();
+                  return;
+                }
+                const updated = await response.json();
+                if (!response.ok) throw new Error(updated.detail || '無法調整槳影。');
+                setJob((current) => current?.id === job.id ? updated : current);
+              }} />
           ) : state && (
             <div className="job-status">
               <div role="status">

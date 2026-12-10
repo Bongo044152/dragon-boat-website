@@ -32,7 +32,7 @@ RUN python -m venv /opt/model-venv \
         --index-url "https://download.pytorch.org/whl/${DRAGON_TORCH_VARIANT}" torch==2.11.0 torchvision==0.26.0 \
     && /opt/model-venv/bin/python -m pip install --no-cache-dir -r /tmp/requirements-model.txt
 COPY --chmod=755 backend/scripts/run_yolo11n_pose /usr/local/bin/run-yolo11n-pose
-ENV YOLO_CONFIG_DIR=/tmp/ultralytics
+ENV YOLO_CONFIG_DIR=/tmp/ultralytics PYTHONPATH=/app/backend
 USER dragon
 
 FROM runtime AS web

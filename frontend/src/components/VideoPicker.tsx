@@ -3,13 +3,14 @@ import type { ReactNode } from 'react';
 
 type VideoPickerProps = {
   file: File | null;
+  uploadedName?: string;
   confirmed: boolean;
   disabled?: boolean;
   children?: ReactNode;
   onSelect: (file: File | null) => void;
 };
 
-export function VideoPicker({ file, confirmed, disabled, children, onSelect }: VideoPickerProps) {
+export function VideoPicker({ file, uploadedName, confirmed, disabled, children, onSelect }: VideoPickerProps) {
   const input = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const [dragging, setDragging] = useState(false);
@@ -31,11 +32,12 @@ export function VideoPicker({ file, confirmed, disabled, children, onSelect }: V
     onSelect(candidate);
   }
 
+  const filename = file?.name ?? uploadedName;
   const selectionInfo = (
     <div id={messageId} className="selection-info" aria-live="polite" aria-atomic="true">
-      {file ? (
+      {filename ? (
         <>
-          <p className="drop-label filename">{file.name}</p>
+          <p className="drop-label filename">{filename}</p>
           <p className="file-status">{confirmed ? '影片已上傳' : '待上傳'}</p>
         </>
       ) : <p className="drop-label">拖放一支 MP4 影片到這裡</p>}
@@ -45,7 +47,7 @@ export function VideoPicker({ file, confirmed, disabled, children, onSelect }: V
 
   const chooseButton = (
     <button type="button" disabled={disabled} className={`button ${confirmed ? 'button-outline' : 'button-primary'}`} aria-describedby={messageId} onClick={() => input.current?.click()}>
-      {file ? '更換影片' : '選擇影片'}
+      {confirmed && !file ? '上傳其他影片' : file ? '更換影片' : '選擇影片'}
     </button>
   );
 
