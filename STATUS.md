@@ -1,6 +1,6 @@
 # 工作進度
 
-前端目前版本與交接都在 `main`。每位組員更新自己的工作列。以下是暫用稱呼，確定分工後可換成姓名或 GitHub 帳號。功能範圍與開發順序見 [SPEC.md](SPEC.md)。
+登入版在 `main`，公開免登入版在 `feat/public-mvp`（尚未併入 `main`）。每位組員更新自己的工作列。以下是暫用稱呼，確定分工後可換成姓名或 GitHub 帳號。功能範圍與開發順序見 [SPEC.md](SPEC.md)。
 
 ## 進行中交接
 
@@ -12,8 +12,8 @@
 | Codex（協助 Bongo） | 上傳與推論進度條 | 本機已驗證 | `feat/public-mvp` | Chrome 驗證限速上傳與中途進度。團隊模型驗證 120 幀逐批回報。測試站已依要求停止。 |
 | Codex（協助 Bongo） | 座標直出、分段計時與播放器介面 | 本機已驗證 | `feat/public-mvp` | 真實短片、帶旋轉資訊的合成影片及容器計時通過。Chrome 驗證幀數輸入、水平線與 300px 版面。 |
 | Claude Code（協助 Bongo） | 下載槳影影片 | 本機已驗證 | `feat/public-mvp` | 瀏覽器端用 WebCodecs 匯出，新增前端依賴 `mediabunny`。改動在 `ResultPlayer.tsx`、`drawTrail.ts`、`exportWorker.ts`、`main.css`、`package.json`。容器內建置通過，Chrome 以合成影片和模擬 API 驗證下載與取消。待用真實原片及手機驗收。 |
-| Claude Code（協助 Bongo） | 排隊人數顯示、推論進度條 | 待驗證 | `feat/public-mvp` | 前端建置通過。尚未實際跑推論確認排隊人數與進度條。 |
-| Claude Code（協助 Bongo） | 清除登入版程式與文件整理 | 進行中 | `feat/public-mvp` | 刪除登入、推論紀錄、舊版重畫腳本與帳號測試，移除對應樣式。 |
+| Claude Code（協助 Bongo） | 排隊人數顯示、推論進度條、全螢幕與播放控制列、結果保留 30 分鐘 | 本機已驗證 | `feat/public-mvp` | 容器內用團隊模型驗證排隊人數（1、2、取消後遞減）與逐批進度，未輪詢 70 秒任務仍完成。Chrome 以模擬驗證全螢幕疊圖。尚未在 Firefox、Safari 與手機驗證全螢幕和自訂控制列。 |
+| Claude Code（協助 Bongo） | 清除登入版程式與文件整理 | 本機已驗證 | `feat/public-mvp` | 已刪除登入、推論紀錄、舊版重畫腳本與帳號測試，移除對應樣式，文件已更新。 |
 
 **公開 MVP 接手第一步**（公開版尚未併入 `main`，在 `feat/public-mvp`）：依 [README.md](README.md#啟動-mvp) 使用有 CPU 配額的容器建置，跑完一次分析與反饋，再從手機實測原片播放與疊圖。
 
