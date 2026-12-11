@@ -25,7 +25,7 @@ def draw_shadow(frame, trail):
     region[:] = region * (1 - opacity) + np.array([0, 255, 255], np.float32) * opacity
 
 
-def render_shadow(source, table, output, scale):
+def render_shadow(source, table, output, frames):
     info = json.loads(subprocess.check_output([
         "ffprobe", "-v", "error", "-select_streams", "v:0",
         "-show_entries", "stream=width,height,avg_frame_rate", "-of", "json", str(source),
@@ -37,7 +37,7 @@ def render_shadow(source, table, output, scale):
               "-s", f"{width}x{height}", "-r", info["avg_frame_rate"], "-i", "-",
               "-c:v", "libx264", "-pix_fmt", "yuv420p", "-threads", "2",
               "-movflags", "+faststart", str(output)]
-    trail = deque(maxlen=25)
+    trail = deque(maxlen=frames)
     fields = ("p1x_sg", "p1y_sg", "p2x_sg", "p2y_sg")
     with table.open(newline="", encoding="utf-8") as rows, \
             subprocess.Popen(decode, stdout=subprocess.PIPE) as decoder, \
@@ -50,8 +50,7 @@ def render_shadow(source, table, output, scale):
                 frame = np.frombuffer(buffer, np.uint8).reshape(height, width, 3).copy()
                 if row["detected"] == "1":
                     endpoints = np.array([float(row[field]) for field in fields]).reshape(2, 2)
-                    midpoint = endpoints.mean(axis=0)
-                    trail.append(np.rint(midpoint + (endpoints - midpoint) * scale).astype(int))
+                    trail.append(endpoints.astype(int))
                     draw_shadow(frame, trail)
                     start, end = endpoints.astype(int)
                     cv2.circle(frame, tuple(start), 7, (0, 0, 255), -1)

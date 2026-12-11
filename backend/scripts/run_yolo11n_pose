@@ -12,13 +12,13 @@ def main():
         raise SystemExit("Usage: run-yolo11n-pose INPUT.mp4 OUTPUT.mp4")
 
     source, destination = map(Path, sys.argv[1:])
-    shadow_scale = int(os.getenv("DRAGON_SHADOW_SCALE", "100"))
+    trail_frames = int(os.getenv("DRAGON_TRAIL_FRAMES", "25"))
     points = destination.with_name("paddle-points.csv")
     if os.getenv("DRAGON_REDRAW_ONLY") == "1":
         from scripts.render_shadow import render_shadow
 
-        render_shadow(source, points, destination, shadow_scale / 100)
-        print(f"Redrew paddle shadow at {shadow_scale}% from existing coordinates", flush=True)
+        render_shadow(source, points, destination, trail_frames)
+        print(f"Redrew paddle shadow at {trail_frames} frames from existing coordinates", flush=True)
         return
     model = Path("/opt/dragon-model")
     require_cuda = os.getenv("DRAGON_REQUIRE_CUDA") == "1"
@@ -43,11 +43,11 @@ def main():
             print(f"YOLO CUDA peak allocation: {peak_bytes / 1024**2:.0f} MiB", flush=True)
         video = prefix.with_suffix(".mp4")
         table = prefix.with_suffix(".csv")
-        if shadow_scale != 100:
+        if trail_frames != 25:
             from scripts.render_shadow import render_shadow
 
             video = Path(work) / "scaled.mp4"
-            render_shadow(source, table, video, shadow_scale / 100)
+            render_shadow(source, table, video, trail_frames)
         if video.stat().st_size == 0:
             raise OSError("The model returned an empty video")
         video.replace(destination)

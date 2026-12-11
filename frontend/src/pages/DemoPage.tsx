@@ -8,7 +8,7 @@ type Job = {
   status: string;
   video_url?: string;
   filename?: string | null;
-  shadow_scale?: number;
+  trail_frames?: number | null;
   can_redraw?: boolean;
   redraw_status?: 'queued' | 'processing' | 'failed' | null;
 };
@@ -30,6 +30,7 @@ export function DemoPage() {
   const [lastChecked, setLastChecked] = useState<Date | null>(null);
   const [historyVersion, setHistoryVersion] = useState(0);
   const [openingHistory, setOpeningHistory] = useState(false);
+  const [toolsPanel, setToolsPanel] = useState<HTMLDivElement | null>(null);
   const active = job?.status === 'queued' || job?.status === 'processing';
   const redrawing = job?.redraw_status === 'queued' || job?.redraw_status === 'processing';
   const state = job && jobStates[job.status];
@@ -120,64 +121,69 @@ export function DemoPage() {
   return (
     <main className="shell workspace">
       <h1>室內龍舟划槳 Demo</h1>
-      <section className="panel" aria-labelledby="input-heading">
-        <div className="section-heading">
+      <div className="analysis-layout">
+        <section className="panel analysis-panel" aria-labelledby="input-heading">
           <h2 id="input-heading">影片分析</h2>
-          <div className="submit-row">
-            <button type="button" className="button button-primary" disabled={!inputFile || (confirmed && job?.status !== 'failed') || uploading || openingHistory} onClick={() => void upload()}>
-              {uploading ? '上傳與檢查中…' : job?.status === 'failed' ? '重新上傳' : '上傳影片'}
-            </button>
-          </div>
-        </div>
-        <JobHistory selected={job?.id ?? ''} status={job?.status} version={historyVersion}
-          disabled={uploading || openingHistory} onSelect={(id) => void openHistory(id)} />
-        {error && <p className="error" role="alert">{error}</p>}
-        <VideoPicker file={inputFile} uploadedName={job ? job.filename || `影片 ${job.id.slice(0, 8)}` : undefined}
-          confirmed={confirmed} disabled={uploading || openingHistory} onSelect={(file) => {
-          setInputFile(file);
-          setConfirmed(false);
-          setJob(null);
-          setStatusError('');
-          setLastChecked(null);
-          setError('');
-        }}>
-          {resultUrl && job ? (
-            <ResultPlayer key={job.id} jobId={job.id} src={resultUrl}
-              shadowScale={job.shadow_scale ?? 100} canRedraw={job.can_redraw ?? false}
-              redrawStatus={job.redraw_status} statusError={redrawing ? statusError : ''}
-              onRedraw={async (scale) => {
-                const response = await fetch(`/api/jobs/${job.id}/shadow`, {
-                  method: 'PUT', headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ scale }),
-                });
-                if (response.status === 401) {
-                  window.location.reload();
-                  return;
-                }
-                const updated = await response.json();
-                if (!response.ok) throw new Error(updated.detail || '無法調整槳影。');
-                setJob((current) => current?.id === job.id ? updated : current);
-              }} />
-          ) : state && (
-            <div className="job-status">
-              <div role="status">
-                <strong className="job-status-title">{state.title}</strong>
-                <p>{state.detail}</p>
-                {statusError && <p className="job-status-warning">上方為最後已知狀態。{statusError}</p>}
+          {error && <p className="error" role="alert">{error}</p>}
+          <VideoPicker file={inputFile} uploadedName={job ? job.filename || `影片 ${job.id.slice(0, 8)}` : undefined}
+            confirmed={confirmed} disabled={uploading || openingHistory} onSelect={(file) => {
+            setInputFile(file);
+            setConfirmed(false);
+            setJob(null);
+            setStatusError('');
+            setLastChecked(null);
+            setError('');
+          }}>
+            {resultUrl && job ? (
+              <ResultPlayer key={job.id} jobId={job.id} src={resultUrl} controlsTarget={toolsPanel}
+                trailFrames={job.trail_frames ?? null} canRedraw={job.can_redraw ?? false}
+                redrawStatus={job.redraw_status} statusError={redrawing ? statusError : ''}
+                onRedraw={async (frames) => {
+                  const response = await fetch(`/api/jobs/${job.id}/shadow`, {
+                    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ frames }),
+                  });
+                  if (response.status === 401) {
+                    window.location.reload();
+                    return;
+                  }
+                  const updated = await response.json();
+                  if (!response.ok) throw new Error(updated.detail || '無法調整槳影。');
+                  setJob((current) => current?.id === job.id ? updated : current);
+                }} />
+            ) : state && (
+              <div className="job-status">
+                <div role="status">
+                  <strong className="job-status-title">{state.title}</strong>
+                  <p>{state.detail}</p>
+                  {statusError && <p className="job-status-warning">上方為最後已知狀態。{statusError}</p>}
+                </div>
+                {active && (
+                  <>
+                    {!statusError && <progress aria-label={state.title} />}
+                    <p className="job-status-meta">
+                      {statusError ? '狀態查詢暫時中斷' : '此頁會自動查詢狀態'}
+                      {lastChecked && <> · 上次確認 <time dateTime={lastChecked.toISOString()}>{lastChecked.toLocaleTimeString('zh-TW', { hour12: false })}</time></>}
+                    </p>
+                  </>
+                )}
               </div>
-              {active && (
-                <>
-                  {!statusError && <progress aria-label={state.title} />}
-                  <p className="job-status-meta">
-                    {statusError ? '狀態查詢暫時中斷' : '此頁會自動查詢狀態'}
-                    {lastChecked && <> · 上次確認 <time dateTime={lastChecked.toISOString()}>{lastChecked.toLocaleTimeString('zh-TW', { hour12: false })}</time></>}
-                  </p>
-                </>
-              )}
+            )}
+          </VideoPicker>
+        </section>
+        <aside className="panel analysis-sidebar" aria-label="影片操作">
+          <JobHistory selected={job?.id ?? ''} status={job?.status} version={historyVersion}
+            disabled={uploading || openingHistory} onSelect={(id) => void openHistory(id)} />
+          {!resultUrl && (
+            <div className="submit-row">
+              <button type="button" className="button button-primary" disabled={!inputFile || (confirmed && job?.status !== 'failed') || uploading || openingHistory} onClick={() => void upload()}>
+                {uploading ? '上傳與檢查中…' : job?.status === 'failed' ? '重新上傳' : '上傳影片'}
+              </button>
             </div>
           )}
-        </VideoPicker>
-      </section>
+          <div ref={setToolsPanel} className="analysis-tools" />
+        </aside>
+      </div>
     </main>
   );
 }

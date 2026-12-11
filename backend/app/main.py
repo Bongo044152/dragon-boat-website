@@ -44,7 +44,7 @@ class Feedback(BaseModel):
 
 
 class ShadowSettings(BaseModel):
-    scale: int = Field(ge=50, le=150)
+    frames: int = Field(ge=1, le=75)
 
 
 @app.exception_handler(RequestValidationError)
@@ -85,10 +85,10 @@ def session(response: Response, username: str = Depends(require_user)):
 
 @app.post("/api/jobs", status_code=201)
 async def upload(request: Request, response: Response,
-                 shadow_scale: Annotated[int, Query(ge=50, le=150)] = 100,
+                 trail_frames: Annotated[int, Query(ge=1, le=75)] = 25,
                  username: str = Depends(require_user)):
     response.headers["Cache-Control"] = "no-store"
-    return await receive_video(request, username, shadow_scale)
+    return await receive_video(request, username, trail_frames)
 
 
 @app.get("/api/jobs")
@@ -117,7 +117,7 @@ def redraw_shadow(job_id: str, data: ShadowSettings, request: Request, response:
     if request.headers.get("sec-fetch-site") == "cross-site":
         raise HTTPException(403, "請從本站調整槳影。")
     response.headers["Cache-Control"] = "no-store"
-    return request_redraw(job_id, username, data.scale)
+    return request_redraw(job_id, username, data.frames)
 
 
 @app.get("/api/jobs/{job_id}/video")

@@ -32,10 +32,12 @@ def initialize_jobs():
             )
         """)
         columns = {column[1] for column in db.execute("PRAGMA table_info(jobs)")}
-        if "shadow_scale" not in columns:
-            db.execute("ALTER TABLE jobs ADD COLUMN shadow_scale INTEGER NOT NULL DEFAULT 100")
-        if "redraw_scale" not in columns:
-            db.execute("ALTER TABLE jobs ADD COLUMN redraw_scale INTEGER")
+        if "trail_frames" not in columns:
+            db.execute("ALTER TABLE jobs ADD COLUMN trail_frames INTEGER")
+        if "redraw_frames" not in columns:
+            db.execute("ALTER TABLE jobs ADD COLUMN redraw_frames INTEGER")
+            if "redraw_status" in columns:
+                db.execute("UPDATE jobs SET redraw_status = NULL")
         if "redraw_status" not in columns:
             db.execute("ALTER TABLE jobs ADD COLUMN redraw_status TEXT")
         if "filename" not in columns:
@@ -91,19 +93,19 @@ def check_queue_capacity(db):
         raise HTTPException(503, "分析佇列已滿，請稍後再上傳。")
 
 
-def save_job(job_id, owner, size, shadow_scale, filename):
+def save_job(job_id, owner, size, trail_frames, filename):
     status = "queued" if os.getenv("DRAGON_MODEL_EXECUTABLE") else "awaiting_model"
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
         check_queue_capacity(db)
         db.execute("""
-            INSERT INTO jobs(id, owner, status, size_bytes, shadow_scale, filename, created_at)
+            INSERT INTO jobs(id, owner, status, size_bytes, trail_frames, filename, created_at)
             VALUES (?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-        """, (job_id, owner, status, size, shadow_scale, filename))
+        """, (job_id, owner, status, size, trail_frames, filename))
     return status
 
 
-async def receive_video(request: Request, owner: str, shadow_scale: int):
+async def receive_video(request: Request, owner: str, trail_frames: int):
     if request.headers.get("sec-fetch-site") == "cross-site":
         raise HTTPException(403, "請從本站上傳。")
     if request.headers.get("content-type") != "video/mp4":
@@ -134,7 +136,7 @@ async def receive_video(request: Request, owner: str, shadow_scale: int):
             if not size:
                 raise HTTPException(422, "影片是空檔案。")
             await run_in_threadpool(check_video, path)
-            status = await run_in_threadpool(save_job, job_id, owner, size, shadow_scale, filename)
+            status = await run_in_threadpool(save_job, job_id, owner, size, trail_frames, filename)
             stored = True
         except OSError as exc:
             raise HTTPException(503, "伺服器無法儲存或讀取影片。") from exc
@@ -158,33 +160,33 @@ def list_jobs(owner, limit, offset):
 
 def get_job(job_id, owner):
     with database() as db:
-        row = db.execute("SELECT status, size_bytes, shadow_scale, redraw_status, filename FROM jobs WHERE id = ? AND owner = ?",
+        row = db.execute("SELECT status, size_bytes, trail_frames, redraw_status, filename FROM jobs WHERE id = ? AND owner = ?",
                          (job_id, owner)).fetchone()
     if row is None:
         raise HTTPException(404, "找不到這次的影片任務。")
-    status, size, shadow_scale, redraw_status, filename = row
+    status, size, trail_frames, redraw_status, filename = row
     return {
         "id": job_id, "status": status, "size_bytes": size, "filename": filename,
-        "shadow_scale": shadow_scale, "redraw_status": redraw_status,
+        "trail_frames": trail_frames, "redraw_status": redraw_status,
         "can_redraw": status == "succeeded" and (job_folder(job_id) / "paddle-points.csv").is_file(),
-        "video_url": f"/api/jobs/{job_id}/video?shadow={shadow_scale}" if status == "succeeded" else None,
+        "video_url": f"/api/jobs/{job_id}/video?trail={trail_frames or 0}" if status == "succeeded" else None,
     }
 
 
-def request_redraw(job_id, owner, scale):
+def request_redraw(job_id, owner, frames):
     job = get_job(job_id, owner)
     if not job["can_redraw"] or not os.getenv("DRAGON_MODEL_EXECUTABLE"):
         raise HTTPException(409, "這筆影片沒有可用的推論座標，請重新上傳。")
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
         current, status = db.execute(
-            "SELECT shadow_scale, redraw_status FROM jobs WHERE id = ?", (job_id,)
+            "SELECT trail_frames, redraw_status FROM jobs WHERE id = ?", (job_id,)
         ).fetchone()
         if status in ("queued", "processing"):
             raise HTTPException(409, "槳影正在更新，請稍候。")
-        if current != scale:
+        if current != frames:
             check_queue_capacity(db)
-            db.execute("UPDATE jobs SET redraw_scale = ?, redraw_status = 'queued' WHERE id = ?", (scale, job_id))
+            db.execute("UPDATE jobs SET redraw_frames = ?, redraw_status = 'queued' WHERE id = ?", (frames, job_id))
     return get_job(job_id, owner)
 
 
