@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { VideoPicker } from '../components/VideoPicker';
 import { ResultPlayer, type PaddleResult } from '../components/ResultPlayer';
 import { ResultFeedback } from '../components/ResultFeedback';
@@ -14,9 +14,8 @@ type StatusUpdate = {
 };
 const MAX_BYTES = 512 * 1024 * 1024;
 
-function uploadVideo(file: File, report: (percent: number) => void) {
+function uploadVideo(file: File, report: (percent: number) => void, request: XMLHttpRequest) {
   return new Promise<Job>((resolve, reject) => {
-    const request = new XMLHttpRequest();
     request.open('POST', '/api/jobs');
     request.setRequestHeader('Content-Type', 'video/mp4');
     request.responseType = 'json';
@@ -35,6 +34,7 @@ function uploadVideo(file: File, report: (percent: number) => void) {
       }
     };
     request.onerror = () => reject(new Error('無法完成上傳，請確認連線後再試一次。'));
+    request.onabort = () => reject(new DOMException('', 'AbortError'));
     request.send(file);
   });
 }
@@ -50,6 +50,7 @@ export function DemoPage() {
   const id = job?.id;
   const token = job?.token;
   const uploading = uploadPercent !== null;
+  const uploadRequest = useRef<XMLHttpRequest | null>(null);
   const hasResult = result !== null;
   const active = job?.status === 'queued' || job?.status === 'processing';
 
@@ -129,12 +130,16 @@ export function DemoPage() {
     }
     clearJob();
     setUploadPercent(0);
+    const request = new XMLHttpRequest();
+    uploadRequest.current = request;
     try {
-      setJob(await uploadVideo(file, setUploadPercent));
+      setJob(await uploadVideo(file, setUploadPercent, request));
     } catch (reason) {
+      if (reason instanceof DOMException && reason.name === 'AbortError') return;
       setError(reason instanceof Error && !(reason instanceof TypeError || reason instanceof SyntaxError)
         ? reason.message : '無法完成上傳，請確認連線後再試一次。');
     } finally {
+      uploadRequest.current = null;
       setUploadPercent(null);
     }
   }
@@ -176,6 +181,9 @@ export function DemoPage() {
               </strong>
               <progress aria-label="影片上傳進度" value={uploadPercent} max={100} />
               <p>{uploadPercent}%</p>
+              {uploadPercent < 100 && (
+                <button type="button" className="button button-outline" onClick={() => uploadRequest.current?.abort()}>取消上傳</button>
+              )}
             </div>
           )}
         </section>
