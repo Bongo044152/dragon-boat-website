@@ -29,6 +29,10 @@ __pycache__/
 /uploads/
 /results/
 *.log
+/tool.zip
+/yolo11n-pose_v1/
+/.dragon-download.*/
+/*.mp4
 
 # Local editor and operating system files
 .idea/

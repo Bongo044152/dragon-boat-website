@@ -1,40 +1,48 @@
+import asyncio
+import json
 import os
+import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
+from time import monotonic
 from typing import Annotated, Literal
+from uuid import uuid4
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field
 
-from .accounts import authenticate, initialize, session_user
-from .jobs import get_job, initialize_jobs, job_folder, list_jobs, receive_video, request_redraw, save_feedback
-from .worker import start_worker
+from .jobs import Jobs, log_timing, receive_video, reject_cross_site, validate_upload
 
-
-COOKIE = "dragon_session"
 DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+DATA = Path(os.getenv("DRAGON_MVP_DATA", "/data/mvp"))
+DONATIONS = DATA / "donations"
+FEEDBACK_DB = DATA / "feedback.sqlite3"
+DONATION_LIMIT = 5 * 1024**3
 
 
 @asynccontextmanager
 async def lifespan(app):
-    initialize()
-    initialize_jobs()
-    stop = start_worker()
+    DONATIONS.mkdir(parents=True, exist_ok=True, mode=0o700)
+    for part in DONATIONS.glob(".upload-*.part"):
+        part.unlink()
+    with sqlite3.connect(FEEDBACK_DB) as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS feedback (
+            id INTEGER PRIMARY KEY, vote TEXT NOT NULL, tags TEXT NOT NULL,
+            reason TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )""")
+    app.state.jobs = Jobs()
+    app.state.donation_uploading = False
+    watcher = asyncio.create_task(app.state.jobs.watch())
     try:
         yield
     finally:
-        stop.set()
+        await app.state.jobs.close(watcher)
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-
-
-class Credentials(BaseModel):
-    username: str = Field(min_length=1, max_length=64)
-    password: SecretStr = Field(min_length=1, max_length=256)
 
 
 class Feedback(BaseModel):
@@ -43,97 +51,122 @@ class Feedback(BaseModel):
     reason: str = Field(default="", max_length=1000)
 
 
-class ShadowSettings(BaseModel):
-    frames: int = Field(ge=1, le=75)
-
-
 @app.exception_handler(RequestValidationError)
 async def invalid_input(request, exc):
-    # 不將驗證失敗的密碼回傳至瀏覽器。
     return JSONResponse({"detail": "請檢查輸入格式。"}, status_code=422)
 
 
-def require_user(request: Request):
-    user = session_user(request.cookies.get(COOKIE))
-    if not user:
-        raise HTTPException(401, "請先登入。", headers={"Cache-Control": "no-store"})
-    return user
-
-
-@app.post("/api/auth/login")
-def login(credentials: Credentials, request: Request, response: Response):
-    if request.headers.get("sec-fetch-site") == "cross-site":
-        raise HTTPException(403, "請從本站登入。")
-    username = credentials.username.strip()
-    token = authenticate(username, credentials.password.get_secret_value(),
-                         request.cookies.get(COOKIE, ""))
-    if token is None:
-        raise HTTPException(401, "帳號或密碼錯誤。")
-    local = os.getenv("DRAGON_LOCAL_HTTP") == "1" and request.url.hostname in (
-        "localhost", "127.0.0.1", "::1"
-    )
-    response.set_cookie(COOKIE, token, httponly=True, secure=not local, samesite="lax")
-    response.headers["Cache-Control"] = "no-store"
-    return {"username": username}
-
-
-@app.get("/api/auth/session")
-def session(response: Response, username: str = Depends(require_user)):
-    response.headers["Cache-Control"] = "no-store"
-    return {"username": username}
+@app.middleware("http")
+async def prevent_api_caching(request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.post("/api/jobs", status_code=201)
-async def upload(request: Request, response: Response,
-                 trail_frames: Annotated[int, Query(ge=1, le=75)] = 25,
-                 username: str = Depends(require_user)):
-    response.headers["Cache-Control"] = "no-store"
-    return await receive_video(request, username, trail_frames)
-
-
-@app.get("/api/jobs")
-def job_history(response: Response, limit: Annotated[int, Query(ge=1, le=50)] = 20,
-                offset: Annotated[int, Query(ge=0)] = 0, username: str = Depends(require_user)):
-    response.headers["Cache-Control"] = "no-store"
-    return list_jobs(username, limit, offset)
-
-
-@app.put("/api/jobs/{job_id}/feedback", status_code=204)
-def feedback(job_id: str, data: Feedback, request: Request, username: str = Depends(require_user)):
-    if request.headers.get("sec-fetch-site") == "cross-site":
-        raise HTTPException(403, "請從本站送出反饋。")
-    save_feedback(job_id, username, data.vote, data.tags, data.reason)
+async def upload(request: Request):
+    validate_upload(request)
+    jobs = request.app.state.jobs
+    job = jobs.create()
+    try:
+        await receive_video(request, job.folder / "input.mp4", timing_job=job.id)
+        job.queued_at = monotonic()
+        job.status = "queued"
+        return {"id": job.id, "token": job.token, "status": job.status}
+    finally:
+        jobs.uploads -= 1
+        if job.status == "uploading":
+            jobs.discard(job)
 
 
 @app.get("/api/jobs/{job_id}")
-def job_status(job_id: str, response: Response, username: str = Depends(require_user)):
-    response.headers["Cache-Control"] = "no-store"
-    return get_job(job_id, username)
+async def status(job_id: str, request: Request, include_result: bool = True):
+    jobs = request.app.state.jobs
+    job = jobs.get(job_id, request)
+    ahead = None
+    if job.status == "queued":
+        order = list(jobs.items.values())
+        ahead = sum(other.status == "queued" for other in order[:order.index(job)])
+        ahead += sum(other.status in {"processing", "cancelling"} for other in order)
+    phase = job.phase if job.status == "processing" else None
+    progress = None
+    if phase and job.total_frames:
+        try:
+            processed = int((job.folder / "progress").read_text(encoding="ascii"))
+            processed = max(0, min(processed, job.total_frames))
+            progress = {"processed": processed, "total": job.total_frames}
+            if processed == job.total_frames:
+                phase = "finalizing"
+        except (OSError, ValueError):
+            pass
+    payload = {"status": job.status, "ahead": ahead, "phase": phase, "progress": progress,
+               "result": job.result if include_result else None}
+    if payload["result"] is not None:
+        started = monotonic()
+        response = JSONResponse(payload)
+        log_timing(job.id, "encode_response", started)
+        return response
+    return payload
 
 
-@app.put("/api/jobs/{job_id}/shadow")
-def redraw_shadow(job_id: str, data: ShadowSettings, request: Request, response: Response,
-                  username: str = Depends(require_user)):
-    if request.headers.get("sec-fetch-site") == "cross-site":
-        raise HTTPException(403, "請從本站調整槳影。")
-    response.headers["Cache-Control"] = "no-store"
-    return request_redraw(job_id, username, data.frames)
+@app.delete("/api/jobs/{job_id}", status_code=204, response_class=Response)
+async def cancel(job_id: str, request: Request):
+    reject_cross_site(request)
+    jobs = request.app.state.jobs
+    jobs.discard(jobs.get(job_id, request))
 
 
-@app.get("/api/jobs/{job_id}/video")
-def result_video(job_id: str, username: str = Depends(require_user)):
-    job = get_job(job_id, username)
-    path = job_folder(job["id"]) / "result.mp4"
-    if job["status"] != "succeeded" or not path.is_file():
-        raise HTTPException(404, "分析結果尚未就緒。")
-    return FileResponse(path, media_type="video/mp4", headers={"Cache-Control": "private, no-store"})
+def completed_job(job_id, request):
+    reject_cross_site(request)
+    job = request.app.state.jobs.get(job_id, request)
+    if job.status != "succeeded":
+        raise HTTPException(409, "請等分析完成後再送出。")
+    return job
+
+
+@app.put("/api/jobs/{job_id}/feedback", status_code=204, response_class=Response)
+async def feedback(job_id: str, data: Feedback, request: Request):
+    job = completed_job(job_id, request)
+    if not job.feedback_saved:
+        tags = list(dict.fromkeys(tag.strip() for tag in data.tags if tag.strip()))
+        with sqlite3.connect(FEEDBACK_DB) as db:
+            db.execute("INSERT INTO feedback(vote, tags, reason) VALUES (?, ?, ?)",
+                       (data.vote, json.dumps(tags, ensure_ascii=False), data.reason.strip()))
+        job.feedback_saved = True
+
+
+@app.post("/api/jobs/{job_id}/donation", status_code=204, response_class=Response)
+async def donate(job_id: str, request: Request):
+    validate_upload(request)
+    job = completed_job(job_id, request)
+    if request.headers.get("x-donate-video") != "yes":
+        raise HTTPException(400, "請先確認同意保留影片。")
+    if not job.feedback_saved:
+        raise HTTPException(409, "請先送出反饋。")
+    if job.donation == "saved":
+        return
+    if request.app.state.donation_uploading:
+        raise HTTPException(503, "目前有其他影片正在提供，請稍後再試。")
+    stored = sum(path.stat().st_size for path in DONATIONS.glob("*.mp4"))
+    if stored >= DONATION_LIMIT:
+        raise HTTPException(507, "素材區已滿，暫時無法收影片。")
+    request.app.state.donation_uploading = True
+    temporary = DONATIONS / f".upload-{uuid4().hex}.part"
+    try:
+        await receive_video(request, temporary, DONATION_LIMIT - stored)
+        temporary.replace(DONATIONS / f"{uuid4().hex}.mp4")
+        job.donation = "saved"
+    finally:
+        temporary.unlink(missing_ok=True)
+        request.app.state.donation_uploading = False
 
 
 @app.get("/")
-@app.get("/demo", dependencies=[Depends(require_user)])
+@app.get("/demo")
 def index():
     if not (DIST / "index.html").is_file():
-        raise HTTPException(503, "請先建置前端，或使用 Vite 開發網址。")
+        raise HTTPException(503, "請先建置前端。")
     return FileResponse(DIST / "index.html", headers={"Cache-Control": "no-store"})
 
 

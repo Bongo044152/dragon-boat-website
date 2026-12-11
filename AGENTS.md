@@ -5,7 +5,7 @@
 ## 開發範圍
 
 - 開工前先同步 `main` 並讀 [STATUS.md](STATUS.md) 的「進行中交接」。若紀錄標出尚未帶入 `main` 的既有工作分支，先讀該分支的 `STATUS.md` 並檢查其改動，再接續指定任務。
-- 新任務先讀 [README.md](README.md)、[SPEC.md](SPEC.md) 和相關程式碼。依照規格逐步實作，先完成 PC Demo 前端，再接登入、部署，最後串接模型推論。
+- 新任務先讀 [README.md](README.md)、[SPEC.md](SPEC.md) 和相關程式碼。目前版本是公開、免登入的一次性影片分析，以 README 為準。SPEC.md 是早期規格，其中的登入與推論紀錄已移除，除非團隊重新決定，不要加回。
 - 優先沿用現有的工具、套件與專案結構。若任務需要新增共用依賴、改動資料格式或重整專案結構，先說明影響並和另一位組員對齊。
 - 設計或修改前端互動時，兩位組員的 Codex 或 Claude Code 都可依 [README.md 的前端指引](README.md#前端開發指引) 查閱 Modern Web Guidance。優先查與當前元件有關的原生 HTML、鍵盤操作、焦點、錯誤提示及相容性，再以 Chrome 或 Edge 驗證受影響的流程。
 

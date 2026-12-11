@@ -18,7 +18,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/app ./app
 COPY backend/scripts ./scripts
 COPY --from=frontend /build/dist /app/frontend/dist
-ENV DRAGON_DB=/data/accounts.sqlite3 DRAGON_UPLOAD_DIR=/data/uploads PYTHONUNBUFFERED=1
+ENV DRAGON_MVP_DATA=/data/mvp PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
+    OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 USER dragon
 EXPOSE 8000
 CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

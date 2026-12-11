@@ -2,6 +2,9 @@ services:
   web:
     image: dragon-boat-web:local
     build: .
+    cpus: 2.0
+    init: true
+    command: [python, -m, uvicorn, app.main:app, --host, 0.0.0.0, --port, '8000', --workers, '1', --no-access-log]
     ports:
       - "127.0.0.1:${DRAGON_PORT:-8080}:8000"
     volumes:

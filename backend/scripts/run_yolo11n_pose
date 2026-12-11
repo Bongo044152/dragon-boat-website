@@ -1,57 +1,153 @@
 #!/opt/model-venv/bin/python
-"""Adapt the website's input and output paths to the model's CLI."""
+"""Run the team's three-frame YOLO11 pose model and write paddle coordinates."""
+import csv
 import os
-import runpy
+import subprocess
 import sys
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from time import monotonic
+
+
+BATCH_SIZE = 8
+SMOOTHING_RADIUS = 5
+
+
+def report_timing(stage, elapsed, job_id):
+    print(f"dragon_timing job={job_id} stage={stage} elapsed_s={elapsed:.3f}",
+          file=sys.stderr, flush=True)
+
+
+def grayscale_frames(source, width, height, cv2, np):
+    size = width * height * 3
+    with subprocess.Popen([
+        "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-protocol_whitelist", "file",
+        "-f", "mov", "-enable_drefs", "0", "-threads", "1", "-i", str(source),
+        "-map", "0:V:0", "-an", "-filter_threads", "1", "-fps_mode", "passthrough",
+        "-pix_fmt", "bgr24", "-threads", "1", "-f", "rawvideo", "-",
+    ], stdout=subprocess.PIPE) as decoder:
+        try:
+            while raw := decoder.stdout.read(size):
+                if len(raw) != size:
+                    raise ValueError("Incomplete decoded frame")
+                image = np.frombuffer(raw, np.uint8).reshape(height, width, 3)
+                yield cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+            if decoder.wait():
+                raise OSError("Frame decoding failed")
+        finally:
+            if decoder.poll() is None:
+                decoder.kill()
+
+
+def model_inputs(source, width, height, cv2, np):
+    with_frames = grayscale_frames(source, width, height, cv2, np)
+    try:
+        previous = current = next(with_frames)
+        for following in with_frames:
+            yield cv2.merge([previous, current, following])
+            previous, current = current, following
+        yield cv2.merge([previous, current, current])
+    except StopIteration as exc:
+        raise ValueError("No decoded frames") from exc
+    finally:
+        with_frames.close()
+
+
+def predict(model, inputs, progress, total, job_id, np):
+    from itertools import islice
+
+    rows = []
+    decode_read = predict_batches = 0.0
+    last_update = 0.0
+    if progress:
+        staging = progress.with_suffix(".tmp")
+        progress.write_text("0", encoding="ascii")
+    try:
+        while True:
+            started = monotonic()
+            batch = list(islice(inputs, BATCH_SIZE))
+            decode_read += monotonic() - started
+            if not batch:
+                break
+            started = monotonic()
+            for result in model(batch, imgsz=960, conf=0.25, max_det=1, verbose=False):
+                coords = result.keypoints.xy[0].cpu().numpy().ravel() if len(result.boxes) else [np.nan] * 4
+                rows.append(coords)
+            now = monotonic()
+            predict_batches += now - started
+            if progress and (len(rows) >= total or now - last_update >= 0.3):
+                staging.write_text(str(len(rows)), encoding="ascii")
+                staging.replace(progress)
+                last_update = now
+    finally:
+        inputs.close()
+    report_timing("decode_read", decode_read, job_id)
+    report_timing("yolo_batches", predict_batches, job_id)
+    return np.asarray(rows, dtype=np.float64)
+
+
+def smooth(points, np):
+    # Preserve the team's SG11 polynomial fit, restarting at every missed detection.
+    smoothed = points.copy()
+    begin = 0
+    while begin < len(points):
+        end = begin
+        while end < len(points) and not np.isnan(points[end, 0]):
+            end += 1
+        for index in range(begin, end):
+            low = max(begin, index - SMOOTHING_RADIUS)
+            high = min(end, index + SMOOTHING_RADIUS + 1)
+            span = np.arange(low, high) - index
+            for endpoint in range(4):
+                fit = np.polyfit(span, points[low:high, endpoint], min(2, high - low - 1))
+                smoothed[index, endpoint] = np.polyval(fit, 0)
+        begin = end + 1
+    return smoothed
 
 
 def main():
     if len(sys.argv) != 3:
-        raise SystemExit("Usage: run-yolo11n-pose INPUT.mp4 OUTPUT.mp4")
+        raise SystemExit("Usage: run-yolo11n-pose INPUT.mp4 POINTS.csv")
 
     source, destination = map(Path, sys.argv[1:])
-    trail_frames = int(os.getenv("DRAGON_TRAIL_FRAMES", "25"))
-    points = destination.with_name("paddle-points.csv")
-    if os.getenv("DRAGON_REDRAW_ONLY") == "1":
-        from scripts.render_shadow import render_shadow
-
-        render_shadow(source, points, destination, trail_frames)
-        print(f"Redrew paddle shadow at {trail_frames} frames from existing coordinates", flush=True)
-        return
-    model = Path("/opt/dragon-model")
+    weights = Path("/opt/dragon-model/paddle_pose_n3f960_s3_ep98.pt")
     require_cuda = os.getenv("DRAGON_REQUIRE_CUDA") == "1"
-    if require_cuda:
-        import torch
+    job_id = os.getenv("DRAGON_JOB_ID", "standalone")
+    width = int(os.environ["DRAGON_FRAME_WIDTH"])
+    height = int(os.environ["DRAGON_FRAME_HEIGHT"])
+    total = int(os.environ["DRAGON_TOTAL_FRAMES"])
+    progress_path = os.getenv("DRAGON_PROGRESS_FILE")
 
-        if not torch.cuda.is_available():
-            raise RuntimeError("GPU inference was requested, but PyTorch cannot use CUDA")
-        print(f"YOLO CUDA device: {torch.cuda.get_device_name(0)}", flush=True)
-    with TemporaryDirectory(prefix="yolo-", dir=destination.parent) as work:
-        prefix = Path(work) / "overlay"
-        script = model / "infer_sg11.py"
-        sys.argv = [
-            str(script),
-            str(model / "paddle_pose_n3f960_s3_ep98.pt"), str(source), str(prefix),
-        ]
-        runpy.run_path(str(script), run_name="__main__")
-        if require_cuda:
-            peak_bytes = torch.cuda.max_memory_allocated(0)
-            if not peak_bytes:
-                raise RuntimeError("The model did not allocate GPU memory")
-            print(f"YOLO CUDA peak allocation: {peak_bytes / 1024**2:.0f} MiB", flush=True)
-        video = prefix.with_suffix(".mp4")
-        table = prefix.with_suffix(".csv")
-        if trail_frames != 25:
-            from scripts.render_shadow import render_shadow
+    started = monotonic()
+    import cv2
+    import numpy as np
+    import torch
+    from ultralytics import YOLO
 
-            video = Path(work) / "scaled.mp4"
-            render_shadow(source, table, video, trail_frames)
-        if video.stat().st_size == 0:
-            raise OSError("The model returned an empty video")
-        video.replace(destination)
-        table.replace(points)
+    cv2.setNumThreads(1)
+    torch.set_num_threads(1)
+    torch.set_num_interop_threads(1)
+    if require_cuda and not torch.cuda.is_available():
+        raise RuntimeError("GPU inference was requested, but PyTorch cannot use CUDA")
+    model = YOLO(str(weights))
+    report_timing("model_load", monotonic() - started, job_id)
+
+    inputs = model_inputs(source, width, height, cv2, np)
+    points = predict(model, inputs, Path(progress_path) if progress_path else None, total, job_id, np)
+    if len(points) != total:
+        raise ValueError("Model frame count does not match the source timeline")
+    if require_cuda and not torch.cuda.max_memory_allocated(0):
+        raise RuntimeError("The model did not allocate GPU memory")
+
+    started = monotonic()
+    smoothed = smooth(points, np)
+    report_timing("smooth_points", monotonic() - started, job_id)
+    started = monotonic()
+    with destination.open("x", encoding="utf-8", newline="") as output:
+        writer = csv.writer(output)
+        writer.writerow(["detected", "p1x_sg", "p1y_sg", "p2x_sg", "p2y_sg"])
+        for coords in smoothed:
+            writer.writerow([0] if np.isnan(coords[0]) else [1, *(f"{coord:.1f}" for coord in coords)])
+    report_timing("write_points", monotonic() - started, job_id)
 
 
 if __name__ == "__main__":

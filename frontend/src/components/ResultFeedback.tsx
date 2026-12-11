@@ -1,57 +1,116 @@
 import { useState } from 'react';
 
-const tagOptions = ['軌跡清楚', '端點準確', '漏抓船槳', '端點偏移', '殘影不清楚', '其他'];
+const tagsByVote = { up: ['軌跡清楚', '端點準確', '其他'], down: ['船槳畫歪', '漏抓', '繪製錯誤', '其他'] };
 
-export function ResultFeedback({ jobId }: { jobId: string }) {
+export function ResultFeedback({ id, token, file }: { id: string; token: string; file: File }) {
   const [vote, setVote] = useState<'up' | 'down' | null>(null);
   const [tags, setTags] = useState<string[]>([]);
   const [reason, setReason] = useState('');
   const [pending, setPending] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [donated, setDonated] = useState(false);
   const [message, setMessage] = useState('');
+  const [percent, setPercent] = useState<number | null>(null);
 
-  return (
-    <form className="result-feedback" onSubmit={async (event) => {
-      event.preventDefault();
-      if (!vote || pending) return;
-      setPending(true);
-      setMessage('');
-      try {
-        const response = await fetch(`/api/jobs/${jobId}/feedback`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
+  function chooseVote(next: 'up' | 'down') {
+    setVote(next);
+    setTags((current) => current.filter((tag) => tagsByVote[next].includes(tag)));
+  }
+
+  async function send(donate: boolean) {
+    if (!vote || pending || donated) return;
+    if (donate && !window.confirm('同意另行上傳並保留這支原始影片，供團隊改善及訓練模型？')) return;
+    setPending(true);
+    setMessage('');
+    const headers = { Authorization: `Bearer ${token}` };
+    let feedbackSaved = sent;
+    try {
+      if (!sent) {
+        const feedback = await fetch(`/api/jobs/${id}/feedback`, {
+          method: 'PUT', headers: { ...headers, 'Content-Type': 'application/json' },
           body: JSON.stringify({ vote, tags, reason }),
         });
-        if (!response.ok) throw new Error();
-        setMessage('反饋已儲存。');
-      } catch {
-        setMessage('無法儲存反饋，請稍後再試。');
-      } finally {
-        setPending(false);
+        if (!feedback.ok) throw new Error('反饋未能儲存，請再試一次。');
+        feedbackSaved = true;
+        setSent(true);
       }
-    }}>
-      <fieldset disabled={pending}>
-        <legend>分析反饋</legend>
-        <div className="feedback-vote" role="group" aria-label="評價">
-          <button className="button button-outline" type="button" aria-pressed={vote === 'up'} onClick={() => { setVote('up'); setMessage(''); }}>讚</button>
-          <button className="button button-outline" type="button" aria-pressed={vote === 'down'} onClick={() => { setVote('down'); setMessage(''); }}>倒讚</button>
+      if (donate) {
+        setPercent(0);
+        // fetch 沒有上傳進度事件，所以用 XMLHttpRequest。
+        await new Promise<void>((resolve, reject) => {
+          const request = new XMLHttpRequest();
+          request.open('POST', `/api/jobs/${id}/donation`);
+          request.setRequestHeader('Authorization', headers.Authorization);
+          request.setRequestHeader('Content-Type', 'video/mp4');
+          request.setRequestHeader('X-Donate-Video', 'yes');
+          request.responseType = 'json';
+          request.upload.onprogress = (event) => {
+            if (event.lengthComputable) setPercent(Math.floor(event.loaded * 100 / event.total));
+          };
+          request.onload = () => request.status === 204
+            ? resolve() : reject(new Error(request.response?.detail || '影片未能儲存。'));
+          request.onerror = () => reject(new TypeError());
+          request.send(file);
+        });
+        setDonated(true);
+        setMessage('反饋和自願提供的影片都已收到。');
+      } else {
+        setMessage(vote === 'down' ? '反饋已收到。此次未提供訓練影片。' : '反饋已收到。');
+      }
+    } catch (error) {
+      const reason = error instanceof Error && !(error instanceof TypeError) ? error.message : '連線中斷，請再試一次。';
+      setMessage(feedbackSaved ? `反饋已收到。${reason}` : reason);
+    } finally {
+      setPending(false);
+      setPercent(null);
+    }
+  }
+
+  return (
+    <section className="result-feedback" aria-label="分析反饋">
+      <h2>分析反饋</h2>
+      <fieldset disabled={pending || sent} aria-label="評價">
+        <div className="feedback-vote">
+          <button className="button vote-option" type="button" aria-pressed={vote === 'up'} onClick={() => chooseVote('up')}>
+            <span className="vote-indicator" aria-hidden="true">{vote === 'up' ? '✓' : ''}</span>結果準確
+          </button>
+          <button className="button vote-option" type="button" aria-pressed={vote === 'down'} onClick={() => chooseVote('down')}>
+            <span className="vote-indicator" aria-hidden="true">{vote === 'down' ? '✓' : ''}</span>需要修正
+          </button>
         </div>
-        <fieldset className="feedback-tags">
-          <legend>標籤（可複選）</legend>
-          {tagOptions.map((tag) => (
-            <label key={tag}>
-              <input type="checkbox" checked={tags.includes(tag)} onChange={(event) => {
-                setTags(event.currentTarget.checked ? [...tags, tag] : tags.filter((selected) => selected !== tag));
-                setMessage('');
-              }} /> {tag}
+        {vote && (
+          <>
+            <fieldset className="feedback-tags">
+              <legend>標籤（可複選）</legend>
+              {tagsByVote[vote].map((tag) => (
+                <label key={tag}>
+                  <input type="checkbox" checked={tags.includes(tag)} onChange={(event) => {
+                    setTags(event.currentTarget.checked ? [...tags, tag] : tags.filter((selected) => selected !== tag));
+                  }} /> {tag}
+                </label>
+              ))}
+            </fieldset>
+            <label className="feedback-reason">補充理由
+              <textarea value={reason} maxLength={1000} rows={3} onChange={(event) => setReason(event.currentTarget.value)} />
             </label>
-          ))}
-        </fieldset>
-        <label className="feedback-reason">補充理由
-          <textarea value={reason} maxLength={1000} rows={3} onChange={(event) => { setReason(event.currentTarget.value); setMessage(''); }} />
-        </label>
-        <button className="button button-primary" type="submit" disabled={!vote || pending}>{pending ? '儲存中…' : '送出反饋'}</button>
+          </>
+        )}
       </fieldset>
-      <p role="status">{message}</p>
-    </form>
+      {vote && !donated && (
+        <div className="feedback-actions">
+          {!sent && <button className="button button-primary" type="button" disabled={pending} onClick={() => void send(false)}>{vote === 'down' ? '只送出反饋' : '送出反饋'}</button>}
+          {vote === 'down' && (
+            <button className="button button-outline" type="button" disabled={pending} onClick={() => void send(true)}>
+              {sent ? '同意提供影片' : '送出並同意保留影片'}
+            </button>
+          )}
+        </div>
+      )}
+      {percent !== null && <progress aria-label="影片上傳進度" value={percent} max={100} />}
+      <p role="status">
+        {!pending ? message : percent === null ? '處理中…'
+          : percent < 100 ? `正在上傳影片… ${percent}%` : '上傳完成，伺服器正在檢查影片…'}
+      </p>
+    </section>
   );
 }
