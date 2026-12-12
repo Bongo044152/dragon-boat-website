@@ -17,6 +17,21 @@ type StatusUpdate = {
 };
 type CheckedVideo = { file: File; details: Awaited<ReturnType<typeof inspectVideo>> };
 
+function WaitingTitle({ label, animate = true }: { label: string; animate?: boolean }) {
+  return (
+    <strong className="job-status-title">
+      {animate ? <>
+        <span className="job-status-readable">{label}</span>
+        <span className="job-status-wave" aria-hidden="true" key={label}>
+          {Array.from(label, (character, index) => (
+            <span key={index} style={{ animationDelay: `${Math.min(index, 16) * 35}ms` }}>{character}</span>
+          ))}
+        </span>
+      </> : label}
+    </strong>
+  );
+}
+
 function uploadVideo(file: File, report: (percent: number) => void, request: XMLHttpRequest) {
   return new Promise<Job>((resolve, reject) => {
     request.open('POST', '/api/jobs');
@@ -297,7 +312,7 @@ export function DemoPage() {
               skipSaveReminder={skipSaveReminder} onSkipSaveReminder={setSkipSaveReminder}
               feedback={job && <ResultFeedback id={job.id} token={job.token} file={file} />} /> : active && (
               <div className="job-status" role="status">
-                <strong className="job-status-title">{analysisLabel}</strong>
+                <WaitingTitle label={analysisLabel} animate={!statusError} />
                 {progress ? (
                   <>
                     <progress aria-label="推論進度" value={progress.processed} max={progress.total} />
@@ -317,7 +332,8 @@ export function DemoPage() {
               )}
               {compression !== null && (
                 <div className="job-status">
-                  <p>正在本機轉檔… {compression}%</p>
+                  <WaitingTitle label="正在本機轉檔…" />
+                  <p>{compression}%</p>
                   <progress aria-label="影片轉檔進度" max={100} value={compression} />
                   <button type="button" className="button button-outline" onClick={cancelCompression}>取消轉檔</button>
                 </div>
@@ -326,9 +342,7 @@ export function DemoPage() {
           )}
           {uploadPercent !== null && (
             <div className="job-status" role="status">
-              <strong className="job-status-title">
-                {uploadPercent === 100 ? '上傳完成，伺服器正在檢查影片…' : '正在上傳影片…'}
-              </strong>
+              <WaitingTitle label={uploadPercent === 100 ? '上傳完成，伺服器正在檢查影片…' : '正在上傳影片…'} />
               <progress aria-label="影片上傳進度" value={uploadPercent} max={100} />
               <p>{uploadPercent}%</p>
               {uploadPercent < 100 && (
