@@ -117,6 +117,7 @@ h2 { margin: 0; font-size: 1.25rem; }
 .job-status-wave > span { display: inline-block; white-space: pre; }
 @media (prefers-reduced-motion: no-preference) {
   .job-status-wave > span { animation: job-status-wave 1.05s ease-in-out 3; }
+  .job-status-wave-repeat > span { animation-iteration-count: infinite; }
 }
 @keyframes job-status-wave {
   0%, 46%, 100% { transform: translateY(0); }

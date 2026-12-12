@@ -17,12 +17,12 @@ type StatusUpdate = {
 };
 type CheckedVideo = { file: File; details: Awaited<ReturnType<typeof inspectVideo>> };
 
-function WaitingTitle({ label, animate = true }: { label: string; animate?: boolean }) {
+function WaitingTitle({ label, animate = true, repeat = false }: { label: string; animate?: boolean; repeat?: boolean }) {
   return (
     <strong className="job-status-title">
       {animate ? <>
         <span className="job-status-readable">{label}</span>
-        <span className="job-status-wave" aria-hidden="true" key={label}>
+        <span className={repeat ? 'job-status-wave job-status-wave-repeat' : 'job-status-wave'} aria-hidden="true" key={label}>
           {Array.from(label, (character, index) => (
             <span key={index} style={{ animationDelay: `${Math.min(index, 16) * 35}ms` }}>{character}</span>
           ))}
@@ -312,7 +312,7 @@ export function DemoPage() {
               skipSaveReminder={skipSaveReminder} onSkipSaveReminder={setSkipSaveReminder}
               feedback={job && <ResultFeedback id={job.id} token={job.token} file={file} />} /> : active && (
               <div className="job-status" role="status">
-                <WaitingTitle label={analysisLabel} animate={!statusError} />
+                <WaitingTitle label={analysisLabel} animate={!statusError} repeat={!!progress && analysis?.phase === 'inference'} />
                 {progress ? (
                   <>
                     <progress aria-label="推論進度" value={progress.processed} max={progress.total} />
