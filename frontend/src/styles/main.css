@@ -90,7 +90,7 @@ h2 { margin: 0; font-size: 1.25rem; }
 .result-feedback progress { display: block; width: 100%; height: 10px; margin-top: 12px; accent-color: var(--accent); }
 .result-feedback > p:not(:empty) { margin: 10px 0 0; color: var(--muted); }
 .result-feedback > p:empty { margin: 0; }
-.job-status { width: min(100%, 520px); padding: 32px 20px; text-align: center; }
+.job-status { width: min(100%, 520px); margin-inline: auto; padding: 32px 20px; text-align: center; }
 .job-status p { margin: 8px 0 0; color: var(--muted); font-size: 0.9rem; }
 .job-status progress { display: block; width: 100%; height: 10px; margin-top: 18px; accent-color: var(--accent); }
 .job-status-title { color: var(--accent); }

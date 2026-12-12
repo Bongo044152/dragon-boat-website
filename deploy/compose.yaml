@@ -6,8 +6,10 @@ services:
     image: ${DRAGON_IMAGE:-ghcr.io/bongo044152/dragon-boat-website:prod}
     restart: unless-stopped
     init: true
-    cpus: 2.0
-    command: [python, -m, uvicorn, app.main:app, --host, 0.0.0.0, --port, '8000', --workers, '1', --no-access-log]
+    cpus: 6.0
+    # 綁在大核心（每顆取一條 thread）。rootless Docker 沒有 cpuset 權限，改用 taskset；
+    # Ultralytics 會依可用 CPU 數決定推論執行緒。
+    command: [taskset, -c, "${DRAGON_CPU_LIST:-0,2,4,6,8,10}", python, -m, uvicorn, app.main:app, --host, 0.0.0.0, --port, '8000', --workers, '1', --no-access-log]
     environment:
       DRAGON_MODEL_EXECUTABLE: /usr/local/bin/run-yolo11n-pose
     ports:

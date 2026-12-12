@@ -38,7 +38,7 @@ export function VideoPicker({ file, uploadedName, confirmed, disabled, children,
       {filename ? (
         <>
           <p className="drop-label filename">{filename}</p>
-          <p className="file-status">{confirmed ? '影片已上傳' : '待上傳'}</p>
+          <p className="file-status">{confirmed ? '影片已上傳' : disabled ? '上傳中' : '待上傳'}</p>
         </>
       ) : <p className="drop-label">拖放一支 MP4 影片到這裡</p>}
       {error && <p className="error">{error}</p>}
