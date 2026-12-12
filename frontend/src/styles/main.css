@@ -83,11 +83,24 @@ h2 { margin: 0; font-size: 1.25rem; }
 .result-stage:fullscreen { align-content: center; background: #000; }
 .result-stage:fullscreen .video-preview { width: min(100vw, calc(100vh * var(--ar))); height: auto; max-height: none; aspect-ratio: var(--ar); }
 .result-transport { display: flex; align-items: center; gap: 12px; width: 100%; padding: var(--transport-pad) 14px; font-size: 0.9rem; }
-.result-transport input { flex: 1; min-width: 0; }
 .result-transport input { touch-action: pan-y; cursor: ew-resize; accent-color: var(--accent); }
+.result-transport > input { flex: 1; min-width: 0; }
 .transport-icon { display: grid; place-items: center; flex: 0 0 var(--transport-icon-size); min-height: var(--transport-icon-size); padding: 0; }
 .play-symbol { width: 0; height: 0; border-block: 7px solid transparent; border-left: 11px solid currentColor; }
 .pause-symbol { width: 12px; height: 14px; border-inline: 4px solid currentColor; }
+.volume-control { position: relative; flex: 0 0 var(--transport-icon-size); }
+.volume-control summary { list-style: none; }
+.volume-control summary::-webkit-details-marker { display: none; }
+.volume-symbol { position: relative; width: 20px; height: 18px; }
+.volume-symbol::before { content: ''; position: absolute; inset: 1px auto 1px 0; width: 11px; background: currentColor; clip-path: polygon(0 30%, 38% 30%, 100% 0, 100% 100%, 38% 70%, 0 70%); }
+.volume-symbol::after { content: ''; position: absolute; inset: 2px 0 2px auto; width: 7px; border-right: 2px solid currentColor; border-radius: 50%; }
+.volume-symbol.is-muted::after { inset-block: 8px; border: 0; border-radius: 0; height: 2px; background: currentColor; }
+.volume-panel { position: absolute; z-index: 4; bottom: calc(100% + 8px); inset-inline-start: 0; display: flex; align-items: center; gap: 8px; padding: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; white-space: nowrap; }
+.volume-panel input { width: clamp(68px, 16vw, 112px); margin: 0; }
+.volume-panel span:last-child { min-width: 4ch; text-align: end; font-variant-numeric: tabular-nums; }
+@media (max-width: 620px) {
+  .result-transport { gap: 6px; padding-inline: 4px; }
+}
 .fullscreen-symbol { width: 16px; height: 16px; border: 2px solid currentColor; border-radius: 4px;
   mask: linear-gradient(#000 0 0) top left / 6px 6px no-repeat, linear-gradient(#000 0 0) top right / 6px 6px no-repeat,
         linear-gradient(#000 0 0) bottom left / 6px 6px no-repeat, linear-gradient(#000 0 0) bottom right / 6px 6px no-repeat; }
@@ -199,7 +212,7 @@ h2 { margin: 0; font-size: 1.25rem; }
 .app-dialog::backdrop { background: #07111bd9; }
 .app-dialog p { margin: 10px 0; line-height: 1.5; }
 @media (prefers-reduced-motion: no-preference) {
-  .app-dialog[open], .phase-help[open] > p { animation: popup-enter 230ms ease-out both; }
+  .app-dialog[open], .phase-help[open] > p, .volume-control[open] > .volume-panel { animation: popup-enter 230ms ease-out both; }
   .phase-help[open] > p { transform-origin: top right; }
   .app-dialog[open]::backdrop { animation: backdrop-enter 180ms ease-out; }
 }

@@ -70,6 +70,7 @@ export function ResultPlayer({ file, result, feedback, videoSaved, onVideoSaved,
   const wheelMotion = useRef<Animation | null>(null);
   const frameSwipe = useRef<{ y: number; frames: number } | null>(null);
   const [playing, setPlaying] = useState(false);
+  const [volume, setVolume] = useState(100);
   const [fullscreen, setFullscreen] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -457,6 +458,10 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
             void (video.current?.paused ? video.current.play() : video.current?.pause());
           }}
           onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
+          onVolumeChange={event => {
+            const player = event.currentTarget;
+            setVolume(player.muted ? 0 : Math.round(player.volume * 100));
+          }}
           onTimeUpdate={(event) => {
             if (!event.currentTarget.seeking) setTime(event.currentTarget.currentTime);
           }}
@@ -539,6 +544,31 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
           onClick={() => void (playing ? video.current?.pause() : video.current?.play())}>
           <span className={playing ? 'pause-symbol' : 'play-symbol'} aria-hidden="true" />
         </button>
+        <details className="volume-control" onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+        }} onKeyDown={event => {
+          if (event.key !== 'Escape' || !event.currentTarget.open) return;
+          event.preventDefault();
+          event.currentTarget.open = false;
+          event.currentTarget.querySelector('summary')?.focus();
+        }}>
+          <summary className="button button-outline transport-icon" aria-label={`音量，目前 ${volume}%`} title="音量">
+            <span className={volume === 0 ? 'volume-symbol is-muted' : 'volume-symbol'} aria-hidden="true" />
+          </summary>
+          <label className="volume-panel">
+            <span>音量</span>
+            <input type="range" min={0} max={100} step={1} value={volume} aria-valuetext={`${volume}%`}
+              onChange={event => {
+                const player = video.current;
+                if (!player) return;
+                const next = event.currentTarget.valueAsNumber;
+                player.volume = next / 100;
+                player.muted = next === 0;
+                setVolume(player.muted ? 0 : Math.round(player.volume * 100));
+              }} />
+            <span aria-hidden="true">{volume}%</span>
+          </label>
+        </details>
         <input type="range" aria-label="播放位置" min={0} max={duration || 1} step={0.01} value={time} disabled={!duration}
           onChange={(event) => seek(event.currentTarget.valueAsNumber)} />
         <span>{time.toFixed(1)} / {duration.toFixed(1)} 秒</span>
