@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 
 const tagsByVote = { up: ['軌跡清楚', '端點準確', '其他'], down: ['船槳畫歪', '漏抓', '繪製錯誤', '其他'] };
 
@@ -11,6 +11,9 @@ export function ResultFeedback({ id, token, file }: { id: string; token: string;
   const [donated, setDonated] = useState(false);
   const [message, setMessage] = useState('');
   const [percent, setPercent] = useState<number | null>(null);
+  const consent = useRef<HTMLDialogElement>(null);
+  const consentTitle = useId();
+  const consentDetails = useId();
 
   function chooseVote(next: 'up' | 'down') {
     setVote(next);
@@ -19,7 +22,6 @@ export function ResultFeedback({ id, token, file }: { id: string; token: string;
 
   async function send(donate: boolean) {
     if (!vote || pending || donated) return;
-    if (donate && !window.confirm('同意另行上傳並保留這支原始影片，供團隊改善及訓練模型？')) return;
     setPending(true);
     setMessage('');
     const headers = { Authorization: `Bearer ${token}` };
@@ -105,7 +107,7 @@ export function ResultFeedback({ id, token, file }: { id: string; token: string;
         <div className="feedback-actions">
           {!sent && <button className="button button-primary" type="button" disabled={pending} onClick={() => void send(false)}>{vote === 'down' ? '只送出反饋' : '送出反饋'}</button>}
           {vote === 'down' && (
-            <button className="button button-outline" type="button" disabled={pending} onClick={() => void send(true)}>
+            <button className="button button-outline" type="button" disabled={pending} onClick={() => consent.current?.showModal()}>
               {sent ? '同意提供影片' : '送出並同意保留影片'}
             </button>
           )}
@@ -116,6 +118,17 @@ export function ResultFeedback({ id, token, file }: { id: string; token: string;
         {!pending ? message : percent === null ? '處理中…'
           : percent < 100 ? `正在上傳影片… ${percent}%` : '上傳完成，伺服器正在檢查影片…'}
       </p>
+      <dialog ref={consent} className="app-dialog" aria-labelledby={consentTitle} aria-describedby={consentDetails}>
+        <h2 id={consentTitle}>同意提供影片？</h2>
+        <p id={consentDetails}>這支原始影片會另行上傳並保留，供團隊改善及訓練模型。</p>
+        <form method="dialog" className="dialog-actions">
+          <button type="submit" className="button button-outline">取消</button>
+          <button type="button" className="button button-primary" onClick={() => {
+            consent.current?.close();
+            void send(true);
+          }}>同意並上傳</button>
+        </form>
+      </dialog>
     </section>
   );
 }

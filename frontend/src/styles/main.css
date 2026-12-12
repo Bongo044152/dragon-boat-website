@@ -174,13 +174,33 @@ h2 { margin: 0; font-size: 1.25rem; }
 .phase-axis span { white-space: nowrap; }
 .phase-current { margin-top: 8px; }
 .phase-empty { margin: 10px 0 0; }
-.save-reminder, .welcome-dialog { width: min(100% - 32px, 460px); max-height: calc(100% - 32px); padding: 20px; border: 1px solid var(--border); border-radius: 14px; color: inherit; background: var(--surface); box-shadow: 0 20px 60px #0006; }
-.save-reminder::backdrop, .welcome-dialog::backdrop { background: #07111bd9; }
-.save-reminder p, .welcome-dialog p { margin: 10px 0; line-height: 1.5; }
+.app-dialog { width: min(100% - 32px, 460px); max-height: calc(100% - 32px); padding: 20px; border: 1px solid var(--border); border-radius: 14px; color: inherit; background: var(--surface); box-shadow: 0 20px 60px #0006; }
+.app-dialog::backdrop { background: #07111bd9; }
+.app-dialog p { margin: 10px 0; line-height: 1.5; }
+@media (prefers-reduced-motion: no-preference) {
+  .app-dialog[open], .phase-help[open] > p { animation: popup-enter 230ms ease-out both; }
+  .phase-help[open] > p { transform-origin: top right; }
+  .app-dialog[open]::backdrop { animation: backdrop-enter 180ms ease-out; }
+}
+@keyframes popup-enter {
+  from { opacity: 0; transform: translateY(8px) scale(.94); }
+  75% { opacity: 1; transform: translateY(0) scale(1.015); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes backdrop-enter { from { opacity: 0; } to { opacity: 1; } }
 .welcome-dialog form { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; }
 .welcome-option { display: flex; gap: 8px; align-items: center; color: var(--muted); }
+.welcome-start { position: relative; min-width: 9.5rem; padding-inline-start: 3rem; }
+.welcome-start:enabled { padding-inline: 15px; }
+.welcome-start:disabled { color: #e0e0e0; background: #484848; }
+.welcome-countdown { position: absolute; inset-inline-start: 12px; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; gap: 4px; font-size: .8rem; font-variant-numeric: tabular-nums; }
+.welcome-stopwatch { position: relative; width: 16px; height: 16px; border: 2px solid #c9c9c9; border-radius: 50%; background: conic-gradient(#b5b5b5 75%, #656565 0) padding-box; }
+.welcome-stopwatch[data-seconds="1"] { background: conic-gradient(#b5b5b5 35%, #656565 0) padding-box; }
+.welcome-stopwatch::before, .welcome-stopwatch::after { content: ''; position: absolute; background: #c9c9c9; border-radius: 1px; }
+.welcome-stopwatch::before { width: 7px; height: 3px; top: -5px; left: 2.5px; }
+.welcome-stopwatch::after { width: 4px; height: 2px; top: -1px; right: -4px; transform: rotate(45deg); }
 .save-reminder-option { display: flex; gap: 8px; align-items: center; color: var(--muted); }
-.save-reminder-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.save-reminder-actions, .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .feedback-actions { display: grid; gap: 8px; margin-top: 12px; }
 
 .angle-overlay { position: absolute; top: 10px; left: 12px; padding: 6px 10px; border-radius: 6px; background: #061323cc; color: white; white-space: pre-line; font-variant-numeric: tabular-nums; font-weight: 600; }

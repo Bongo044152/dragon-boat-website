@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 const hiddenUntilKey = 'dragon-welcome-hidden-until';
 const sevenDays = 7 * 24 * 60 * 60 * 1000;
@@ -7,6 +7,7 @@ export function WelcomeDialog() {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const detailsId = useId();
+  const [secondsLeft, setSecondsLeft] = useState(2);
 
   useEffect(() => {
     try {
@@ -15,10 +16,16 @@ export function WelcomeDialog() {
       // Show the guide when the browser blocks access to storage.
     }
     dialog.current?.showModal();
+    const halfway = window.setTimeout(() => setSecondsLeft(1), 1000);
+    const ready = window.setTimeout(() => setSecondsLeft(0), 2000);
+    return () => {
+      window.clearTimeout(halfway);
+      window.clearTimeout(ready);
+    };
   }, []);
 
   return (
-    <dialog ref={dialog} className="welcome-dialog" aria-labelledby={titleId} aria-describedby={detailsId}>
+    <dialog ref={dialog} className="app-dialog welcome-dialog" aria-labelledby={titleId} aria-describedby={detailsId}>
       <h2 id={titleId}>歡迎使用龍舟划槳分析</h2>
       <div id={detailsId}>
         <p>選一支 MP4 或 MOV，按「上傳並分析」。完成後可播放槳影、查看入出水數據，並下載槳影影片。</p>
@@ -27,6 +34,10 @@ export function WelcomeDialog() {
         <p>若覺得使用體驗不錯，或是哪裡有缺陷也歡迎進行意見反饋，同時在反饋時可以選擇是否提供團隊影片保留的權利進行訓練之用途。</p>
       </div>
       <form method="dialog" onSubmit={(event) => {
+        if (secondsLeft > 0) {
+          event.preventDefault();
+          return;
+        }
         if (!new FormData(event.currentTarget).has('hideWelcome')) return;
         try {
           window.localStorage.setItem(hiddenUntilKey, String(Date.now() + sevenDays));
@@ -35,7 +46,12 @@ export function WelcomeDialog() {
         }
       }}>
         <label className="welcome-option"><input type="checkbox" name="hideWelcome" /> 七天內不再顯示</label>
-        <button type="submit" className="button button-primary">開始使用</button>
+        <button type="submit" className="button button-primary welcome-start" disabled={secondsLeft > 0}>
+          <span className="welcome-countdown" aria-hidden="true">
+            {secondsLeft > 0 && <><span className="welcome-stopwatch" data-seconds={secondsLeft} />{secondsLeft}</>}
+          </span>
+          開始使用
+        </button>
       </form>
     </dialog>
   );

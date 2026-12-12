@@ -533,7 +533,7 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
       </div>
       {feedback}
       </aside>
-      <dialog ref={reminder} className="save-reminder" aria-labelledby={reminderTitle} aria-describedby={reminderDetails}
+      <dialog ref={reminder} className="app-dialog save-reminder" aria-labelledby={reminderTitle} aria-describedby={reminderDetails}
         onCancel={event => { event.preventDefault(); onDismissReminder(); }}>
         <h2 id={reminderTitle}>{videoSaved ? '影片已交給瀏覽器下載' : '要先下載這次的分析影片嗎？'}</h2>
         <p id={reminderDetails}>{videoSaved ? '可以留在這裡查看結果，或繼續更換影片。' : '更換影片後，這次的分析結果將無法再開啟。'}</p>
