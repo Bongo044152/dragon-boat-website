@@ -21,6 +21,11 @@
 
 ## 暫停或交接紀錄
 
+### 2026-12-12｜權重進 repo
+
+- `model/paddle_pose_n3f960_s3_ep98.pt` 會烤進 `model` image，部署端不再掛載模型資料夾。`compose.model.yaml` 的掛載保留，本機操作不變。
+- 換權重時替換 `model/` 內的檔案並同步 `run_yolo11n_pose` 的檔名。
+
 ### 2026-12-12｜CD（pull 式部署）
 
 - CI 在 `main` 通過後建 CPU model image 推到 GHCR；`deploy.yml` 手動把指定 commit 標成 `prod`；`server` 用 `deploy/update.sh` 加 systemd timer 拉取。設定步驟見 `deploy/README.md`。

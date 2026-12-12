@@ -14,9 +14,5 @@ services:
       - "127.0.0.1:${DRAGON_PORT:-18100}:8000"
     volumes:
       - data:/data
-      - type: bind
-        source: ${DRAGON_MODEL_DIR:?Set DRAGON_MODEL_DIR in ~/.config/dragon-boat/env}
-        target: /opt/dragon-model
-        read_only: true
 volumes:
   data:

@@ -23,7 +23,7 @@ jobs:
           DRAGON_MODEL_DIR: /tmp
         run: docker compose -f compose.yaml -f compose.model.yaml -f compose.gpu.yaml config -q
 
-      # 只建最後的 web stage；model stage 需要 torch 與權重，不在 CI 範圍
+      # 只建最後的 web stage；model stage 含 torch，只在 main 建
       - name: Build image
         run: docker build -t dragon-boat-web:ci .
 
@@ -50,7 +50,7 @@ jobs:
       - name: Log in to GHCR
         run: echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
-      # CPU 版 torch；權重不在 image 內，由 server 掛載
+      # CPU 版 torch，權重來自 model/
       - name: Build and push model image
         run: |
           docker build --target model \

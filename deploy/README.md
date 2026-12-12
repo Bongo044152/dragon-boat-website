@@ -11,20 +11,18 @@ push `main` → CI 通過後建 model image 推到 GHCR（tag = commit SHA）→
 | `~/src/dragon-boat-website/deploy/` | 本資料夾 |
 | `~/.config/dragon-boat/env` | 設定值 |
 | `~/.config/dragon-boat/docker/` | GHCR 登入 |
-| `~/.local/share/dragon-boat/model/` | `infer_sg11.py`、`paddle_pose_n3f960_s3_ep98.pt` |
 | `~/.local/state/dragon-boat/` | 部署失敗紀錄 |
 | `~/.config/systemd/user/` | `custom-dragon-boat-update.{service,timer}` |
 
-上傳資料與帳號在 Docker volume `dragon-boat_data`。
+權重在 image 內（來源是 repo 的 `model/`）。反饋與捐贈影片在 Docker volume `dragon-boat_data`。
 
 ## 一次性設定
 
-1. 建立上表路徑，放入部署檔與模型。
-2. `~/.config/dragon-boat/env`：`DRAGON_MODEL_DIR=/home/<user>/.local/share/dragon-boat/model`。port 預設 18100，可用 `DRAGON_PORT` 改。
+1. 建立上表路徑，放入部署檔。
+2. 建立 `~/.config/dragon-boat/env`，可以是空檔。port 預設 18100，可用 `DRAGON_PORT` 改。
 3. `docker --config ~/.config/dragon-boat/docker login ghcr.io`，密碼用只有 `read:packages` 的 personal access token (classic)。
 4. 在 GitHub 跑一次 Deploy，再手動跑 `update.sh`。
 5. `systemctl --user daemon-reload && systemctl --user enable --now custom-dragon-boat-update.timer`。
-6. 登入版要建帳號：`docker exec -it dragon-boat-web-1 python scripts/create_user.py <帳號>`。
 
 反向代理加上指向 `127.0.0.1:18100` 的網站設定。`server` 上的部署檔改版時要手動更新。
 
