@@ -51,8 +51,8 @@ export function ResultPlayer({ file, result, feedback, videoSaved, onVideoSaved,
   const suppressVideoClick = useRef(false);
   const waterlineArea = useRef<HTMLDivElement>(null);
   const lineDrag = useRef<{ y: number; height: number } | null>(null);
-  const [line, setLine] = useState(50);
-  const [lineVisible, setLineVisible] = useState(false);
+  const [line, setLine] = useState(75);
+  const [lineVisible, setLineVisible] = useState(true);
   const [frames, setFrames] = useState(25);
   const [draftFrames, setDraftFrames] = useState('25');
   const [error, setError] = useState(false);
@@ -72,7 +72,7 @@ export function ResultPlayer({ file, result, feedback, videoSaved, onVideoSaved,
   const [fullscreen, setFullscreen] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [blade, setBlade] = useState(30);
+  const [blade, setBlade] = useState(20);
   const phases = useMemo(() => lineVisible ? paddlePhases(result, line, blade) : null, [result, line, lineVisible, blade]);
 
   useEffect(() => {

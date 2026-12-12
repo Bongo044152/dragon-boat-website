@@ -1,9 +1,12 @@
 import { useId, useRef, useState } from 'react';
 
-const tagsByVote = { up: ['軌跡清楚', '端點準確', '其他'], down: ['船槳畫歪', '漏抓', '繪製錯誤', '其他'] };
+const ratings = [1, 2, 3, 4, 5];
+const feedbackTags = ['軌跡清楚', '端點準確', '船槳畫歪', '漏抓', '繪製錯誤', '其他'];
+// The API accepts six tags. Keep one slot for the exact star rating.
+const maxSelectedTags = 5;
 
 export function ResultFeedback({ id, token, file }: { id: string; token: string; file: File }) {
-  const [vote, setVote] = useState<'up' | 'down' | null>(null);
+  const [rating, setRating] = useState(0);
   const [tags, setTags] = useState<string[]>([]);
   const [reason, setReason] = useState('');
   const [pending, setPending] = useState(false);
@@ -11,17 +14,16 @@ export function ResultFeedback({ id, token, file }: { id: string; token: string;
   const [donated, setDonated] = useState(false);
   const [message, setMessage] = useState('');
   const [percent, setPercent] = useState<number | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const dialogId = useId();
+  const dialogTitle = useId();
+  const ratingName = useId();
   const consent = useRef<HTMLDialogElement>(null);
   const consentTitle = useId();
   const consentDetails = useId();
 
-  function chooseVote(next: 'up' | 'down') {
-    setVote(next);
-    setTags((current) => current.filter((tag) => tagsByVote[next].includes(tag)));
-  }
-
   async function send(donate: boolean) {
-    if (!vote || pending || donated) return;
+    if (!rating || pending || donated) return;
     setPending(true);
     setMessage('');
     const headers = { Authorization: `Bearer ${token}` };
@@ -30,7 +32,9 @@ export function ResultFeedback({ id, token, file }: { id: string; token: string;
       if (!sent) {
         const feedback = await fetch(`/api/jobs/${id}/feedback`, {
           method: 'PUT', headers: { ...headers, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ vote, tags, reason }),
+          body: JSON.stringify({ vote: rating >= 4 ? 'up' : 'down', tags: [
+            ...tags, `評分：${rating} 星`,
+          ], reason }),
         });
         if (feedback.status === 404) throw new Error('這次分析已結束，無法送出反饋。請重新上傳影片。');
         if (!feedback.ok) {
@@ -62,7 +66,7 @@ export function ResultFeedback({ id, token, file }: { id: string; token: string;
         setDonated(true);
         setMessage('反饋和自願提供的影片都已收到。');
       } else {
-        setMessage(vote === 'down' ? '反饋已收到。此次未提供訓練影片。' : '反饋已收到。');
+        setMessage('反饋已收到。此次未提供訓練影片。');
       }
     } catch (error) {
       const reason = error instanceof Error && !(error instanceof TypeError) ? error.message : '連線中斷，請再試一次。';
@@ -74,50 +78,59 @@ export function ResultFeedback({ id, token, file }: { id: string; token: string;
   }
 
   return (
-    <section className="result-feedback" aria-label="分析反饋">
-      <h2>分析反饋</h2>
-      <fieldset disabled={pending || sent} aria-label="評價">
-        <div className="feedback-vote">
-          <button className="button vote-option" type="button" aria-pressed={vote === 'up'} onClick={() => chooseVote('up')}>
-            <span className="vote-indicator" aria-hidden="true">{vote === 'up' ? '✓' : ''}</span>結果準確
-          </button>
-          <button className="button vote-option" type="button" aria-pressed={vote === 'down'} onClick={() => chooseVote('down')}>
-            <span className="vote-indicator" aria-hidden="true">{vote === 'down' ? '✓' : ''}</span>需要修正
-          </button>
-        </div>
-        {vote && (
-          <>
-            <fieldset className="feedback-tags">
-              <legend>標籤（可複選）</legend>
-              {tagsByVote[vote].map((tag) => (
-                <label key={tag}>
-                  <input type="checkbox" checked={tags.includes(tag)} onChange={(event) => {
-                    setTags(event.currentTarget.checked ? [...tags, tag] : tags.filter((selected) => selected !== tag));
-                  }} /> {tag}
+    <>
+      <button type="button" className="button button-primary feedback-launcher" aria-haspopup="dialog" aria-controls={dialogId}
+        onClick={() => dialog.current?.showModal()}>{sent ? '查看反饋' : '提供反饋'}</button>
+      <dialog ref={dialog} id={dialogId} className="app-dialog result-feedback" aria-labelledby={dialogTitle}>
+        <header className="feedback-dialog-header">
+          <h2 id={dialogTitle}>分析反饋</h2>
+          <button type="button" className="button button-outline" onClick={() => dialog.current?.close()}>關閉</button>
+        </header>
+        <fieldset disabled={pending || sent} aria-label="反饋內容">
+          <fieldset className="feedback-rating">
+            <legend>評分</legend>
+            <div className="feedback-stars">
+              {ratings.map(stars => (
+                <label key={stars} className="feedback-star">
+                  <input type="radio" name={ratingName} aria-label={`${stars} 星`} checked={rating === stars}
+                    onChange={() => setRating(stars)} />
+                  <span aria-hidden="true" className={stars <= rating ? 'is-filled' : undefined}>{stars <= rating ? '★' : '☆'}</span>
                 </label>
               ))}
-            </fieldset>
-            <label className="feedback-reason">補充理由
-              <textarea value={reason} maxLength={1000} rows={3} onChange={(event) => setReason(event.currentTarget.value)} />
-            </label>
-          </>
-        )}
-      </fieldset>
-      {vote && !donated && (
-        <div className="feedback-actions">
-          {!sent && <button className="button button-primary" type="button" disabled={pending} onClick={() => void send(false)}>{vote === 'down' ? '只送出反饋' : '送出反饋'}</button>}
-          {vote === 'down' && (
-            <button className="button button-outline" type="button" disabled={pending} onClick={() => consent.current?.showModal()}>
-              {sent ? '同意提供影片' : '送出並同意保留影片'}
-            </button>
+            </div>
+          </fieldset>
+          {rating > 0 && (
+            <>
+              <fieldset className="feedback-tags">
+                <legend>標籤（選填，最多 {maxSelectedTags} 個）</legend>
+                {feedbackTags.map((tag) => (
+                  <label key={tag}>
+                    <input type="checkbox" checked={tags.includes(tag)} disabled={!tags.includes(tag) && tags.length >= maxSelectedTags} onChange={(event) => {
+                      setTags(event.currentTarget.checked ? [...tags, tag] : tags.filter((selected) => selected !== tag));
+                    }} /> {tag}
+                  </label>
+                ))}
+              </fieldset>
+              <label className="feedback-reason">留言（選填）
+                <textarea value={reason} maxLength={1000} rows={3} onChange={(event) => setReason(event.currentTarget.value)} />
+              </label>
+            </>
           )}
-        </div>
-      )}
-      {percent !== null && <progress aria-label="影片上傳進度" value={percent} max={100} />}
-      <p role="status">
-        {!pending ? message : percent === null ? '處理中…'
-          : percent < 100 ? `正在上傳影片… ${percent}%` : '上傳完成，伺服器正在檢查影片…'}
-      </p>
+        </fieldset>
+        {rating > 0 && !donated && (
+          <div className="feedback-actions">
+            {!sent && <button className="button button-primary" type="button" disabled={pending} onClick={() => void send(false)}>只送出反饋</button>}
+            <button className="button button-outline" type="button" disabled={pending} aria-haspopup="dialog" onClick={() => consent.current?.showModal()}>
+              {sent ? '同意提供影片' : '送出反饋並提供影片'}
+            </button>
+          </div>
+        )}
+        {percent !== null && <progress aria-label="影片上傳進度" value={percent} max={100} />}
+        <p role="status">
+          {!pending ? message : percent === null ? '處理中…'
+            : percent < 100 ? `正在上傳影片… ${percent}%` : '上傳完成，伺服器正在檢查影片…'}
+        </p>
+      </dialog>
       <dialog ref={consent} className="app-dialog" aria-labelledby={consentTitle} aria-describedby={consentDetails}>
         <h2 id={consentTitle}>同意提供影片？</h2>
         <p id={consentDetails}>這支原始影片會另行上傳並保留，供團隊改善及訓練模型。</p>
@@ -129,6 +142,6 @@ export function ResultFeedback({ id, token, file }: { id: string; token: string;
           }}>同意並上傳</button>
         </form>
       </dialog>
-    </section>
+    </>
   );
 }
