@@ -93,6 +93,17 @@ export function DemoPage() {
           setError(hasResult ? '這次分析已結束，仍可觀看本機預覽。' : '分析已結束，請重新上傳。');
           return;
         }
+        // 410：被後台打斷；503：維護中。兩者都附上給使用者看的原因
+        if (response.status === 410 || response.status === 503) {
+          const detail = (await response.json().catch(() => null))?.detail;
+          if (controller.signal.aborted) return;
+          if (typeof detail === 'string') {
+            if (!hasResult) setJob(null);
+            setStatusError('');
+            setError(hasResult ? `${detail}仍可觀看本機預覽。` : detail);
+            return;
+          }
+        }
         if (!response.ok) throw new Error();
         const data: StatusUpdate = await response.json();
         if (controller.signal.aborted) return;

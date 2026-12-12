@@ -166,6 +166,13 @@
 
 - 追加 `GET /admin/health`（健康檢查、API 版本 `1.1`、image 的 git commit）。commit 由 `ci.yml` 用 `--build-arg DRAGON_COMMIT` 帶入。本機用 web image 掛載程式驗證過 200 與 503；model image 的 build arg 由 CI 建置，部署後以 `health` 的 `commit` 確認。README 與 `deploy/README.md` 已同步。
 
+### 2026-12-13｜維護頁、404 頁與中斷訊息（Claude Code 協助 Bongo）
+
+- 新增維護頁與 404 頁。被後台取消、下架、重啟或更新打斷的分析，前端顯示各自的原因。
+- 相關檔案：`backend/app/{pages,jobs,main,admin}.py`、`DemoPage.tsx`、`ResultFeedback.tsx`。已接在 Justin0326 的上傳前轉檔之後（`314925e`）。
+- 本機用 web image 加假推論腳本，以 Chrome 驗證各種中斷訊息、404、維護頁與上傳途中下架。未用真實模型，手機未驗證。
+- 尚未 commit 與部署。部署時會連同 `314925e` 一起上線。
+
 ### 交接範本
 
 - 日期、負責人與任務：

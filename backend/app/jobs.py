@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import math
 import json
 import logging
@@ -14,6 +15,8 @@ from time import monotonic
 from fastapi import HTTPException, Request
 from starlette.requests import ClientDisconnect
 
+from . import store
+
 MAX_UPLOAD_BYTES = 512 * 1024 * 1024
 # 分析完成後結果保留的時間。排隊與分析中的任務不會過期。
 RESULT_SECONDS = 30 * 60
@@ -23,6 +26,16 @@ MAX_UPLOADS = 2
 MAX_ACTIVE_PER_CLIENT = 2
 ACTIVE_STATUSES = {"uploading", "queued", "processing", "cancelling"}
 logger = logging.getLogger("uvicorn.error")
+# 後台打斷分析時給使用者的訊息
+INTERRUPTIONS = {
+    "cancelled": "管理員取消了這次分析。",
+    "offline": "網站進入維護，這次分析已中止，請稍後重新上傳。",
+    "restart": "網站重新啟動或更新，這次分析已中斷，請重新上傳。",
+}
+
+
+def digest(authorization):
+    return hashlib.sha256(authorization.encode()).hexdigest()
 
 
 def log_timing(job_id, stage, started):
@@ -58,6 +71,23 @@ class Jobs:
         self.items: dict[str, Job] = {}
         self.pending_cleanup: set[Path] = set()
         self.uploads = 0
+        # 任務 id -> [授權標頭雜湊, 原因]。寫到磁碟，重啟後仍能回報
+        try:
+            self.interrupted = json.loads((store.DATA / "interrupted.json").read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            self.interrupted = {}
+
+    def interrupt(self, jobs, reason):
+        for job in jobs:
+            self.interrupted.setdefault(job.id, [digest(f"Bearer {job.token}"), reason])
+        self.interrupted = dict(list(self.interrupted.items())[-100:])
+        (store.DATA / "interrupted.json").write_text(json.dumps(self.interrupted), encoding="utf-8")
+        for job in jobs:
+            self.discard(job)
+
+    def check_interrupted(self, job_id):
+        if job_id in self.interrupted:
+            raise HTTPException(410, INTERRUPTIONS[self.interrupted[job_id][1]])
 
     def create(self, client):
         if not self.executable:
@@ -79,6 +109,8 @@ class Jobs:
     def get(self, job_id, request):
         job = self.items.get(job_id)
         auth = request.headers.get("authorization", "")
+        if job_id in self.interrupted and secrets.compare_digest(self.interrupted[job_id][0], digest(auth)):
+            self.check_interrupted(job_id)
         if not job or job.expires <= monotonic() or not secrets.compare_digest(
             auth.encode(), f"Bearer {job.token}".encode()
         ):
@@ -130,8 +162,7 @@ class Jobs:
         watcher.cancel()
         await asyncio.gather(watcher, return_exceptions=True)
         running = [job.run for job in self.items.values() if job.run]
-        for job in list(self.items.values()):
-            self.discard(job)
+        self.interrupt(list(self.items.values()), "restart")
         await asyncio.gather(*running, return_exceptions=True)
         self.cleanup(self.root)
 

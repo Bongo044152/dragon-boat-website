@@ -186,7 +186,7 @@ async def cancel_job(job_id: str, request: Request):
     job = jobs.items.get(job_id)
     if not job:
         raise HTTPException(404, "沒有這筆分析。")
-    jobs.discard(job)
+    jobs.interrupt([job], "cancelled")
 
 
 @app.get("/admin/history", response_model=History, summary="最近的分析紀錄，新的在前")
@@ -266,8 +266,7 @@ async def set_online(data: Online, request: Request):
     store.save_state(state)
     if not data.online:
         jobs = request.app.state.jobs
-        for job in list(jobs.items.values()):
-            jobs.discard(job)
+        jobs.interrupt(list(jobs.items.values()), "offline")
     return state
 
 

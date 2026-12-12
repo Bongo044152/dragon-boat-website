@@ -10,13 +10,16 @@ from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import admin, store
-from .jobs import Jobs, client_address, log_timing, receive_video, reject_cross_site, validate_upload
+from . import admin, pages, store
+from .jobs import (INTERRUPTIONS, Jobs, client_address, log_timing, receive_video, reject_cross_site,
+                   validate_upload)
 
 DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
@@ -58,6 +61,13 @@ async def invalid_input(request, exc):
     return JSONResponse({"detail": "請檢查輸入格式。"}, status_code=422)
 
 
+@app.exception_handler(StarletteHTTPException)
+async def http_error(request, exc):
+    if exc.status_code == 404 and not request.url.path.startswith("/api/"):
+        return pages.not_found()
+    return await http_exception_handler(request, exc)
+
+
 @app.middleware("http")
 async def prevent_api_caching(request, call_next):
     response = await call_next(request)
@@ -70,11 +80,11 @@ async def prevent_api_caching(request, call_next):
 async def maintenance(request, call_next):
     if store.load_state()["online"]:
         return await call_next(request)
-    message = "網站維護中，請稍後再試。"
-    if request.url.path.startswith("/api/"):
-        return JSONResponse({"detail": message}, status_code=503, headers={"Cache-Control": "no-store"})
-    return HTMLResponse(f'<!doctype html><meta charset="utf-8"><title>維護中</title><p>{message}</p>',
-                        status_code=503, headers={"Cache-Control": "no-store"})
+    if not request.url.path.startswith("/api/"):
+        return pages.maintenance()
+    message = (INTERRUPTIONS["offline"] if request.url.path.startswith("/api/jobs/")
+               else "網站維護中，請稍後再試。")
+    return JSONResponse({"detail": message}, status_code=503, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/jobs", status_code=201)
@@ -83,7 +93,13 @@ async def upload(request: Request):
     jobs = request.app.state.jobs
     job = jobs.create(client_address(request))
     try:
-        await receive_video(request, job.folder / "input.mp4", timing_job=job.id)
+        try:
+            await receive_video(request, job.folder / "input.mp4", timing_job=job.id)
+        except (HTTPException, OSError):
+            # 上傳途中被後台打斷時暫存檔已刪掉，回報打斷原因而不是檔案錯誤
+            jobs.check_interrupted(job.id)
+            raise
+        jobs.check_interrupted(job.id)
         job.queued_at = monotonic()
         job.status = "queued"
         return {"id": job.id, "token": job.token, "status": job.status}

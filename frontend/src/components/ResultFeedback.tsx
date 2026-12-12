@@ -31,7 +31,11 @@ export function ResultFeedback({ id, token, file }: { id: string; token: string;
           body: JSON.stringify({ vote, tags, reason }),
         });
         if (feedback.status === 404) throw new Error('這次分析已結束，無法送出反饋。請重新上傳影片。');
-        if (!feedback.ok) throw new Error('反饋未能儲存，請再試一次。');
+        if (!feedback.ok) {
+          const detail = feedback.status === 410 || feedback.status === 503
+            ? (await feedback.json().catch(() => null))?.detail : null;
+          throw new Error(detail || '反饋未能儲存，請再試一次。');
+        }
         feedbackSaved = true;
         setSent(true);
       }

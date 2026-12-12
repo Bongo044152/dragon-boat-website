@@ -63,6 +63,12 @@ docker compose -f compose.yaml -f compose.model.yaml -f compose.gpu.yaml up -d -
 
 部署版在另一個 port 提供管理 API（健康檢查與版本、狀態、分析、反饋與影片、log、上下架、重啟），只綁主機本機、沒有驗證。用法見 [deploy/README.md](deploy/README.md#管理-api)，規格是 [deploy/admin-api.json](deploy/admin-api.json)。本機的 `compose.yaml` 沒有開啟；要開就設環境變數 `DRAGON_ADMIN_PORT` 並對應 port。
 
+## 維護、404 與中斷訊息
+
+- 下架時頁面顯示「網站維護中」，不存在的網址顯示 404 頁（`backend/app/pages.py`，不依賴前端建置）。
+- 分析被管理員取消、下架、重啟或更新打斷時，該使用者的請求回 410 和對應原因，訊息在 `backend/app/jobs.py` 的 `INTERRUPTIONS`。紀錄存在 `/data/mvp/interrupted.json`，只留最近 100 筆。
+- 網站容器沒在執行的那幾秒，反向代理回 502，不會出現上述頁面。
+
 歷史交接見 [STATUS.md](STATUS.md)。
 
 ## 前端開發指引
