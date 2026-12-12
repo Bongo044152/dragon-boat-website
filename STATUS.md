@@ -25,7 +25,7 @@
 
 ### 2026-12-12｜對外開放與資源限制
 
-- Caddy 已把 `boat.bongo.men` 指向主機的 `127.0.0.1:18100`。
+- Caddy 已把公開網址指向主機的 `127.0.0.1:18100`。2026-12-13 起網址是 `www.dragon.bongo.men`（原 `boat.bongo.men` 已停用）。
 - 同一 IP 最多同時 2 筆分析（`X-Forwarded-For`）；捐贈不限次數，5 GiB 滿了就拒收。
 - `deploy/compose.yaml` 加上記憶體 4 GB、pids 256、log 輪替、`cap_drop`、`no-new-privileges`。
 
@@ -171,7 +171,7 @@
 - 新增維護頁與 404 頁。被後台取消、下架、重啟或更新打斷的分析，前端顯示各自的原因。
 - 相關檔案：`backend/app/{pages,jobs,main,admin}.py`、`DemoPage.tsx`、`ResultFeedback.tsx`。已接在 Justin0326 的上傳前轉檔之後（`314925e`）。
 - 本機用 web image 加假推論腳本，以 Chrome 驗證各種中斷訊息、404、維護頁與上傳途中下架。未用真實模型，手機未驗證。
-- 尚未 commit 與部署。部署時會連同 `314925e` 一起上線。
+- 已部署到 `server`（`ceddc0c`，含 `314925e`），公開網址的首頁與 404 頁確認過。接手第一步：用手機原片跑一次轉檔、分析與疊圖。
 
 ### 交接範本
 
