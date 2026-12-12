@@ -88,11 +88,20 @@ h2 { margin: 0; font-size: 1.25rem; }
 .play-symbol { width: 0; height: 0; border-block: 7px solid transparent; border-left: 11px solid currentColor; }
 .pause-symbol { width: 12px; height: 14px; border-inline: 4px solid currentColor; }
 .result-stage:fullscreen .result-transport { position: absolute; bottom: 0; background: #000a; color: #fff; }
-.result-video-frame { position: relative; }
+.result-video-frame { position: relative; overflow: hidden; border-radius: 10px; }
+.result-image { position: relative; }
+.result-video-frame.is-zoomed video { cursor: grab; touch-action: none; }
+.result-video-frame.is-zoomed video:active { cursor: grabbing; }
+.result-zoom-overview { position: absolute; z-index: 3; top: 8px; right: 8px; max-width: min(124px, 34%); padding: 5px; border: 1px solid #e9f0f655; border-radius: 8px; background: #0d1724bb; }
+.result-zoom-map { position: relative; display: block; max-width: 100%; overflow: hidden; padding: 0; border: 0; border-radius: 4px; background: transparent; cursor: grab; touch-action: none; }
+.result-zoom-map:active { cursor: grabbing; }
+.result-zoom-map canvas { display: block; max-width: 100%; max-height: 64px; width: auto; height: auto; opacity: .76; pointer-events: none; }
+.result-zoom-map > span { position: absolute; translate: -50% -50%; border: 2px solid var(--accent); box-shadow: 0 0 0 1px #000a; pointer-events: none; }
 .result-video-frame .video-preview { aspect-ratio: auto; max-height: 68vh; object-fit: fill; width: auto; max-width: 100%; margin-inline: auto; }
 .result-video-frame { width: fit-content; max-width: 100%; margin-inline: auto; }
 .waterline { position: absolute; inset-inline: 0; border-top: 2px dashed #78f2da; pointer-events: none; filter: drop-shadow(0 1px 1px black); }
 .waterline-handle { position: absolute; right: 8px; z-index: 2; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; transform: translateY(-50%); background: transparent; color: #a2ffe9; touch-action: none; cursor: ns-resize; }
+.is-zoomed .waterline-handle { right: min(138px, calc(34% + 14px)); }
 .waterline-handle span { display: grid; place-items: center; width: 30px; height: 28px; border-radius: 7px; background: #234044; }
 .result-feedback h2 { margin-bottom: 14px; }
 .result-feedback fieldset { min-width: 0; margin: 0; border: 0; padding: 0; }

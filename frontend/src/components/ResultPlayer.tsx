@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { PointerEvent, ReactNode } from 'react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { PhaseTimeline } from './PhaseTimeline';
 import { estimatePaddleTip, paddlePhases, paddleAngle } from './paddlePhases';
@@ -8,6 +8,20 @@ import { openCloud, paddleCsv, useTicket, type CloudWindow } from './cloud';
 
 type Frame = [number] | [number, number, number, number, number];
 export type PaddleResult = { width: number; height: number; frames: Frame[] };
+
+const defaultView = { scale: 1, x: 0.5, y: 0.5 };
+
+function constrainView(scale: number, x: number, y: number) {
+  const edge = 0.5 / scale;
+  const clamp = (point: number) => Math.min(1 - edge, Math.max(edge, point));
+  return { scale, x: clamp(x), y: clamp(y) };
+}
+
+function zoomAt(view: typeof defaultView, scale: number, x: number, y: number) {
+  const nextScale = Math.min(3, Math.max(1, scale));
+  const shift = 1 / view.scale - 1 / nextScale;
+  return constrainView(nextScale, view.x + (x - 0.5) * shift, view.y + (y - 0.5) * shift);
+}
 
 type Props = {
   file: File;
@@ -28,6 +42,13 @@ export function ResultPlayer({ file, result, feedback, videoSaved, onVideoSaved,
   const angleOverlay = useRef<HTMLDivElement>(null);
   const selectingAngle = useRef(false);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const videoFrame = useRef<HTMLDivElement>(null);
+  const overview = useRef<HTMLCanvasElement>(null);
+  const [view, setView] = useState(defaultView);
+  const zoomed = view.scale > 1;
+  const pan = useRef<{ pointer: number; x: number; y: number; centerX: number; centerY: number; moved: boolean } | null>(null);
+  const mapDrag = useRef<{ x: number; y: number } | null>(null);
+  const suppressVideoClick = useRef(false);
   const waterlineArea = useRef<HTMLDivElement>(null);
   const lineDrag = useRef<{ y: number; height: number } | null>(null);
   const [line, setLine] = useState(50);
@@ -53,6 +74,37 @@ export function ResultPlayer({ file, result, feedback, videoSaved, onVideoSaved,
   const [duration, setDuration] = useState(0);
   const [blade, setBlade] = useState(30);
   const phases = useMemo(() => lineVisible ? paddlePhases(result, line, blade) : null, [result, line, lineVisible, blade]);
+
+  useEffect(() => {
+    const frame = videoFrame.current;
+    if (!frame || !duration) return;
+    const wheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.metaKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+      const box = frame.getBoundingClientRect();
+      if (!box.width || !box.height) return;
+      event.preventDefault();
+      const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? box.height : 1);
+      const x = (event.clientX - box.left) / box.width;
+      const y = (event.clientY - box.top) / box.height;
+      setView(current => zoomAt(current, current.scale * Math.exp(-delta / 500), x, y));
+    };
+    frame.addEventListener('wheel', wheel, { passive: false });
+    return () => frame.removeEventListener('wheel', wheel);
+  }, [duration]);
+
+  function panVideo(event: PointerEvent<HTMLVideoElement>) {
+    const drag = pan.current;
+    const frame = videoFrame.current;
+    if (!drag || event.pointerId !== drag.pointer || !frame?.clientWidth || !frame.clientHeight) return;
+    const dx = event.clientX - drag.x;
+    const dy = event.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+    drag.moved = true;
+    suppressVideoClick.current = true;
+    setView(current => constrainView(current.scale,
+      drag.centerX - dx / (frame.clientWidth * current.scale),
+      drag.centerY - dy / (frame.clientHeight * current.scale)));
+  }
 
   const cloud = useRef<CloudWindow | null>(null);
   const [saving, setSaving] = useState(false);
@@ -251,11 +303,10 @@ export function ResultPlayer({ file, result, feedback, videoSaved, onVideoSaved,
     };
 
     const draw = (time: number) => {
-      const size = layer.getBoundingClientRect();
-      if (!size.width || !size.height || !player.videoWidth || !player.videoHeight) return;
+      if (!layer.clientWidth || !layer.clientHeight || !player.videoWidth || !player.videoHeight) return;
       const ratio = Math.min(window.devicePixelRatio, 2);
-      const width = Math.round(size.width * ratio);
-      const height = Math.round(size.height * ratio);
+      const width = Math.round(layer.clientWidth * ratio);
+      const height = Math.round(layer.clientHeight * ratio);
       if (layer.width !== width || layer.height !== height) {
         layer.width = width;
         layer.height = height;
@@ -268,6 +319,17 @@ export function ResultPlayer({ file, result, feedback, videoSaved, onVideoSaved,
       if (reference) {
         reference.style.insetInline = `${(width - displayedWidth) / width * 50}%`;
         reference.style.insetBlock = `${(height - displayedHeight) / height * 50}%`;
+        reference.style.setProperty('--video-height-ratio', String(displayedHeight / height));
+      }
+      const map = overview.current;
+      if (map && player.readyState >= 2) {
+        const thumbnailHeight = Math.max(1, Math.round(map.width * height / width));
+        if (map.height !== thumbnailHeight) map.height = thumbnailHeight;
+        const thumbnail = map.getContext('2d');
+        thumbnail?.clearRect(0, 0, map.width, map.height);
+        thumbnail?.drawImage(player, (width - displayedWidth) / width * map.width / 2,
+          (height - displayedHeight) / height * map.height / 2,
+          displayedWidth / width * map.width, displayedHeight / height * map.height);
       }
       const x = (point: number) => (width - displayedWidth) / 2 + point * displayedWidth / result.width;
       const y = (point: number) => (height - displayedHeight) / 2 + point * displayedHeight / result.height;
@@ -351,7 +413,7 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
       window.removeEventListener('pointercancel', finishSelection);
       document.removeEventListener('selectionchange', refreshReadout);
     };
-  }, [frames, result, phases, line, blade]);
+  }, [frames, result, phases, line, blade, zoomed]);
 
   const events = phases?.events ?? [];
   let entryIndex = -1;
@@ -362,15 +424,32 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
   const next = events[entryIndex + 1];
   const exit = entry && next?.type === 'exit' && next.time <= time + 0.0001 && next.start?.time === entry.time ? next : undefined;
   const recovery = entry?.start?.type === 'exit' ? entry.time - entry.start.time : undefined;
+  const shiftX = (0.5 - view.x) * view.scale * 100;
+  const shiftY = (0.5 - view.y) * view.scale * 100;
+  const waterlineTop = `calc(${50 + (line - 50) * view.scale}% + ${shiftY}% / var(--video-height-ratio, 1))`;
+  const overviewSize = 100 / view.scale;
 
   return (
     <section className="result-player" aria-label="分析結果">
       {error && <p className="error" role="alert">瀏覽器無法播放這支原片，請改用可播放的 H.264 MP4。</p>}
       <div className="result-media">
       <div ref={stage} className="result-stage">
-      <div className="result-video-frame">
+      <div ref={videoFrame} className={`result-video-frame${zoomed ? ' is-zoomed' : ''}`}>
+        <div className="result-image" style={zoomed ? { transform: `translate(${shiftX}%, ${shiftY}%) scale(${view.scale})` } : undefined}>
         <video ref={video} className="video-preview" aria-label="船槳軌跡影片" playsInline preload="metadata" onError={() => setError(true)}
-          onClick={() => void (video.current?.paused ? video.current.play() : video.current?.pause())}
+          onPointerDown={event => {
+            if (event.button !== 0 || !event.isPrimary) return;
+            suppressVideoClick.current = false;
+            if (!zoomed) return;
+            event.currentTarget.setPointerCapture(event.pointerId);
+            pan.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, centerX: view.x, centerY: view.y, moved: false };
+          }}
+          onPointerMove={panVideo}
+          onLostPointerCapture={event => { if (pan.current?.pointer === event.pointerId) pan.current = null; }}
+          onClick={() => {
+            if (suppressVideoClick.current) return;
+            void (video.current?.paused ? video.current.play() : video.current?.pause());
+          }}
           onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
           onTimeUpdate={(event) => {
             if (!event.currentTarget.seeking) setTime(event.currentTarget.currentTime);
@@ -381,14 +460,15 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
             stage.current?.style.setProperty('--ar', `${event.currentTarget.videoWidth} / ${event.currentTarget.videoHeight}`);
           }} />
         <canvas ref={canvas} className="paddle-overlay" aria-hidden="true" />
+        </div>
         <div className="angle-overlay" ref={angleOverlay}
           onPointerDown={event => { if (event.button === 0) selectingAngle.current = true; }} />
         {lineVisible && (
           <div ref={waterlineArea} className="waterline-area">
-            <div className="waterline" style={{ top: `${line}%` }} aria-hidden="true" />
+            <div className="waterline" style={{ top: waterlineTop }} aria-hidden="true" />
             <button type="button" className="waterline-handle"
               aria-label={`調整入水水平參考線，目前高度 ${Math.round(100 - line)}%`}
-              style={{ top: `clamp(22px, ${line}%, calc(100% - 60px))` }}
+              style={{ top: `clamp(22px, ${waterlineTop}, calc(100% - 60px))` }}
               onPointerDown={(event) => {
                 lineDrag.current = { y: event.clientY, height: line };
                 event.currentTarget.setPointerCapture(event.pointerId);
@@ -397,7 +477,7 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
                 const start = lineDrag.current;
                 if (!start || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
                 const box = waterlineArea.current?.getBoundingClientRect();
-                if (box?.height) setLine(Math.max(0, Math.min(100, start.height + (event.clientY - start.y) / box.height * 100)));
+                if (box?.height) setLine(Math.max(0, Math.min(100, start.height + (event.clientY - start.y) / (box.height * view.scale) * 100)));
               }}
               onLostPointerCapture={() => { lineDrag.current = null; }}
               onKeyDown={(event) => {
@@ -409,6 +489,43 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
             ><span aria-hidden="true">↕</span></button>
           </div>
         )}
+        {zoomed && <div className="result-zoom-overview">
+          <button type="button" className="result-zoom-map" aria-label="小地圖，拖曳、點選或用方向鍵移動畫面" title="小地圖"
+            onPointerDown={event => {
+              if (event.button !== 0 || !event.isPrimary) return;
+              const map = event.currentTarget;
+              const box = map.getBoundingClientRect();
+              const x = (event.clientX - box.left) / box.width;
+              const y = (event.clientY - box.top) / box.height;
+              const inside = Math.abs(x - view.x) <= 0.5 / view.scale && Math.abs(y - view.y) <= 0.5 / view.scale;
+              mapDrag.current = inside ? { x: x - view.x, y: y - view.y } : { x: 0, y: 0 };
+              map.setPointerCapture(event.pointerId);
+              if (!inside) setView(current => constrainView(current.scale, x, y));
+            }}
+            onPointerMove={event => {
+              const drag = mapDrag.current;
+              const map = event.currentTarget;
+              if (!drag || !map.hasPointerCapture(event.pointerId)) return;
+              const box = map.getBoundingClientRect();
+              setView(current => constrainView(current.scale,
+                (event.clientX - box.left) / box.width - drag.x,
+                (event.clientY - box.top) / box.height - drag.y));
+            }}
+            onLostPointerCapture={() => { mapDrag.current = null; }}
+            onClick={event => {
+              if (event.detail === 0) setView(current => constrainView(current.scale, 0.5, 0.5));
+            }}
+            onKeyDown={event => {
+              const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+              const direction = directions[event.key as keyof typeof directions];
+              if (!direction) return;
+              event.preventDefault();
+              setView(current => constrainView(current.scale, current.x + direction[0] * 0.05, current.y + direction[1] * 0.05));
+            }}>
+            <canvas ref={overview} width={144} height={81} aria-hidden="true" />
+            <span aria-hidden="true" style={{ width: `${overviewSize}%`, height: `${overviewSize}%`, left: `${view.x * 100}%`, top: `${view.y * 100}%` }} />
+          </button>
+        </div>}
       </div>
       <div className="result-transport">
         <button type="button" className="button button-outline transport-icon"
