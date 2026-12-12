@@ -1,0 +1,7 @@
+[Unit]
+Description=Update dragon-boat website
+
+[Service]
+Type=oneshot
+ExecStart=%h/src/dragon-boat-website/deploy/update.sh
+SyslogIdentifier=custom-dragon-boat-update

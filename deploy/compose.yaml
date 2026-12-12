@@ -1,4 +1,4 @@
-# server 端專用，不依賴 repo 其他檔案。設定值放在同目錄的 .env。
+# server 端專用，不依賴 repo 其他檔案。設定值放在 ~/.config/dragon-boat/env。
 name: dragon-boat
 
 services:
@@ -11,11 +11,11 @@ services:
     environment:
       DRAGON_MODEL_EXECUTABLE: /usr/local/bin/run-yolo11n-pose
     ports:
-      - "127.0.0.1:${DRAGON_PORT:-8080}:8000"
+      - "127.0.0.1:${DRAGON_PORT:-18100}:8000"
     volumes:
       - data:/data
       - type: bind
-        source: ${DRAGON_MODEL_DIR:?Set DRAGON_MODEL_DIR in .env}
+        source: ${DRAGON_MODEL_DIR:?Set DRAGON_MODEL_DIR in ~/.config/dragon-boat/env}
         target: /opt/dragon-model
         read_only: true
 volumes:
