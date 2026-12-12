@@ -25,7 +25,12 @@ export function ResultPlayer({ file, result, feedback }: { file: File; result: P
   const [exportPercent, setExportPercent] = useState<number | null>(null);
   const [exportError, setExportError] = useState(false);
   const framesId = useId();
+  const frameStepper = useRef<HTMLDivElement>(null);
+  const wheelStrip = useRef<HTMLDivElement>(null);
+  const wheelMotion = useRef<Animation | null>(null);
+  const frameSwipe = useRef<{ y: number; frames: number } | null>(null);
   const [playing, setPlaying] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [blade, setBlade] = useState(30);
@@ -119,6 +124,69 @@ export function ResultPlayer({ file, result, feedback }: { file: File; result: P
     const next = Math.max(1, Math.min(75, Math.round(value)));
     setFrames(next);
     setDraftFrames(String(next));
+  }
+
+  function animateWheel(direction: number) {
+    if (!direction || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    wheelMotion.current?.cancel();
+    wheelMotion.current = wheelStrip.current?.animate(
+      [{ transform: `translateY(${direction * 22}px)` }, { transform: 'translateY(0)' }],
+      { duration: 170, easing: 'cubic-bezier(.2,.7,.3,1)' },
+    ) ?? null;
+  }
+
+  useEffect(() => {
+    const control = frameStepper.current;
+    if (!control) return;
+    let total = 0;
+    let lastScroll = 0;
+    const scroll = (event: WheelEvent) => {
+      if (!event.deltaY || event.ctrlKey || event.metaKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+      event.preventDefault();
+      if (event.timeStamp - lastScroll > 180) total = 0;
+      lastScroll = event.timeStamp;
+      total += event.deltaY * (event.deltaMode ? 32 : 1);
+      if (Math.abs(total) < 28) return;
+      const step = total < 0 ? -1 : 1;
+      total = 0;
+      const next = Math.max(1, Math.min(75, frames + step));
+      animateWheel(next - frames);
+      setFrames(next);
+      setDraftFrames(String(next));
+    };
+    control.addEventListener('wheel', scroll, { passive: false });
+    return () => control.removeEventListener('wheel', scroll);
+  }, [frames]);
+
+  useEffect(() => {
+    const sync = () => setFullscreen(document.fullscreenElement === stage.current);
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
+
+  useEffect(() => {
+    if (!playing) return;
+    let animation = 0;
+    let last = 0;
+    const tick = (now: number) => {
+      const player = video.current;
+      if (!player || player.paused || player.ended) return;
+      if (now - last >= 30 && !player.seeking) {
+        setTime(player.currentTime);
+        last = now;
+      }
+      animation = requestAnimationFrame(tick);
+    };
+    animation = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(animation);
+  }, [playing]);
+
+  function seek(position: number) {
+    const player = video.current;
+    if (!player || !duration || !Number.isFinite(position)) return;
+    const target = Math.max(0, Math.min(duration, position));
+    player.currentTime = target;
+    setTime(target);
   }
 
   useEffect(() => {
@@ -252,9 +320,12 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
         <video ref={video} className="video-preview" aria-label="船槳軌跡影片" playsInline preload="metadata" onError={() => setError(true)}
           onClick={() => void (video.current?.paused ? video.current.play() : video.current?.pause())}
           onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
-          onTimeUpdate={(event) => setTime(event.currentTarget.currentTime)}
+          onTimeUpdate={(event) => {
+            if (!event.currentTarget.seeking) setTime(event.currentTarget.currentTime);
+          }}
+          onSeeked={(event) => setTime(event.currentTarget.currentTime)}
           onLoadedMetadata={(event) => {
-            setDuration(event.currentTarget.duration);
+            setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0);
             stage.current?.style.setProperty('--ar', `${event.currentTarget.videoWidth} / ${event.currentTarget.videoHeight}`);
           }} />
         <canvas ref={canvas} className="paddle-overlay" aria-hidden="true" />
@@ -287,26 +358,27 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
         )}
       </div>
       <div className="result-transport">
-        <button type="button" className="button button-outline" onClick={() => void (playing ? video.current?.pause() : video.current?.play())}>{playing ? '暫停' : '播放'}</button>
-        <input type="range" aria-label="播放位置" min={0} max={duration || 1} step="any" value={time}
-          onChange={(event) => { if (video.current) video.current.currentTime = event.currentTarget.valueAsNumber; }} />
+        <button type="button" className="button button-outline transport-icon"
+          aria-label={playing ? '暫停' : '播放'} title={playing ? '暫停' : '播放'}
+          onClick={() => void (playing ? video.current?.pause() : video.current?.play())}>
+          <span className={playing ? 'pause-symbol' : 'play-symbol'} aria-hidden="true" />
+        </button>
+        <input type="range" aria-label="播放位置" min={0} max={duration || 1} step={0.01} value={time} disabled={!duration}
+          onChange={(event) => seek(event.currentTarget.valueAsNumber)} />
         <span>{time.toFixed(1)} / {duration.toFixed(1)} 秒</span>
         {document.fullscreenEnabled && (
-          <button type="button" className="button button-outline"
-            onClick={() => void (document.fullscreenElement ? document.exitFullscreen() : stage.current?.requestFullscreen())}>全螢幕</button>
+          <button type="button" className="button button-outline transport-icon"
+            aria-label={fullscreen ? '離開全螢幕' : '全螢幕'} title={fullscreen ? '離開全螢幕' : '全螢幕'}
+            onClick={() => void (document.fullscreenElement ? document.exitFullscreen() : stage.current?.requestFullscreen())}>
+            <span aria-hidden="true">{fullscreen ? '×' : '⛶'}</span>
+          </button>
         )}
       </div>
       </div>
       {phases && <PhaseTimeline events={phases.events}
         emptyMessage={phases.tipCrossed ? '槳尖曾穿越水平線，但未記錄到完整入水或出水。請確認藍點（槳根）與綠點（估算槳尖）的位置。'
           : phases.interrupted ? '追蹤曾中斷，連續影格中未偵測到完整入水或出水。'
-          : '目前未偵測到完整入水或出水。請確認水平線與槳葉比例。'} duration={duration} time={time} onSeek={(position) => {
-        if (video.current) {
-          const target = result.frames.find(row => row[0] >= position)?.[0] ?? position;
-          video.current.currentTime = target;
-          setTime(target);
-        }
-      }} />}
+          : '目前未偵測到完整入水或出水。請確認水平線與槳葉比例。'} duration={duration} time={time} onSeek={seek} />}
       </div>
       <aside className="result-tools" aria-label="單槳數據與分析設定">
         <section className="result-metrics">
@@ -329,7 +401,30 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
       <div className="result-player-controls">
         <div className="trail-duration">
           <label htmlFor={framesId}>槳影持續時間</label>
-          <div className="frame-stepper">
+          <div className="frame-stepper" ref={frameStepper}
+            onPointerDown={event => {
+              if (event.button !== 0 || (event.pointerType === 'mouse' && event.target instanceof HTMLInputElement)) return;
+              frameSwipe.current = { y: event.clientY, frames };
+              if (!(event.target instanceof HTMLInputElement)) event.currentTarget.setPointerCapture(event.pointerId);
+            }}
+            onPointerMove={event => {
+              const start = frameSwipe.current;
+              if (!start) return;
+              const steps = Math.trunc((start.y - event.clientY) / 22);
+              if (steps && !event.currentTarget.hasPointerCapture(event.pointerId)) {
+                event.currentTarget.setPointerCapture(event.pointerId);
+              }
+              const next = Math.max(1, Math.min(75, start.frames + steps));
+              if (frames !== next) {
+                animateWheel(Math.sign(next - frames));
+                updateFrames(next);
+              }
+            }}
+            onPointerUp={() => { frameSwipe.current = null; }}
+            onPointerCancel={() => { frameSwipe.current = null; }}
+            onLostPointerCapture={event => { if (event.target === event.currentTarget) frameSwipe.current = null; }}>
+            <div className="frame-wheel-strip" ref={wheelStrip}>
+              <span aria-hidden="true">{frames > 1 ? frames - 1 : ' '}</span>
             <input id={framesId} type="number" inputMode="numeric" min="1" max="75" step="1" value={draftFrames}
               aria-describedby={`${framesId}-unit`}
               onChange={(event) => {
@@ -343,9 +438,7 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
                 updateFrames(Number.isFinite(value) ? value : frames);
               }}
             />
-            <div className="frame-stepper-buttons">
-              <button type="button" aria-label="增加一幀" disabled={frames === 75} onClick={() => updateFrames(frames + 1)}>+</button>
-              <button type="button" aria-label="減少一幀" disabled={frames === 1} onClick={() => updateFrames(frames - 1)}>−</button>
+              <span aria-hidden="true">{frames < 75 ? frames + 1 : ' '}</span>
             </div>
           </div>
           <span id={`${framesId}-unit`}>幀</span>

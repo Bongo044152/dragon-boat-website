@@ -1,3 +1,4 @@
+import type { PointerEvent } from 'react';
 import type { paddlePhases } from './paddlePhases';
 
 type Props = {
@@ -18,21 +19,43 @@ export function PhaseTimeline({ events, duration, time, onSeek, emptyMessage }: 
   }
   const describe = (event: Omit<Props['events'][number], 'start'>) =>
     `${event.type === 'entry' ? '入水' : '出水'} ${format(event.time)} · ${event.angle.toFixed(1)}°`;
+  const movePlayhead = (event: PointerEvent<HTMLSpanElement>) => {
+    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+    const track = event.currentTarget.parentElement?.getBoundingClientRect();
+    if (track?.width) onSeek(Math.max(0, Math.min(1, (event.clientX - track.left) / track.width)) * duration);
+  };
 
   return (
     <section className="phase-timeline" aria-label="入水與回槳時間軸">
       <div className="phase-timeline-heading">
         <h3>動作時間軸</h3>
-        <span>估算角度以水平為 0°，垂直為 90°</span>
+        <details className="phase-help">
+          <summary aria-label="動作時間軸說明">?</summary>
+          <p>估算角度以水平為 0°，垂直為 90°。拖曳白色時間指標或點選標記，即可跳到對應時間。</p>
+        </details>
       </div>
-      {events.length ? (
-        <>
-          <div className="phase-timeline-rows">
+      <div className="phase-timeline-rows">
+            {duration > 0 && <div className="phase-playhead-track">
+              <span className="phase-drag-handle" role="slider" tabIndex={0} aria-label="動作時間軸播放位置"
+                aria-valuemin={0} aria-valuemax={duration} aria-valuenow={Math.min(time, duration)} aria-valuetext={format(time)}
+                style={{ left: position(time) }}
+                onPointerDown={event => {
+                  if (event.button === 0) event.currentTarget.setPointerCapture(event.pointerId);
+                }}
+                onPointerMove={movePlayhead} onPointerUp={movePlayhead}
+                onKeyDown={event => {
+                  const target = event.key === 'Home' ? 0 : event.key === 'End' ? duration
+                    : event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? time - 0.1
+                    : event.key === 'ArrowRight' || event.key === 'ArrowUp' ? time + 0.1 : null;
+                  if (target === null) return;
+                  event.preventDefault();
+                  onSeek(target);
+                }} />
+            </div>}
             {(['entry', 'exit'] as const).map((type) => (
               <div className="phase-lane" key={type}>
                 <span>{type === 'entry' ? '入水' : '出水'}</span>
                 <div className="phase-track">
-                  <span className="phase-playhead" aria-hidden="true" style={{ left: position(time) }} />
                   {events.filter((event) => event.type === type).map((event, index) => (
                     <button key={index} type="button" className={`phase-marker phase-${type}`}
                       style={{ left: position(event.time) }}
@@ -48,7 +71,6 @@ export function PhaseTimeline({ events, duration, time, onSeek, emptyMessage }: 
                 <div className="phase-lane" key={type}>
                   <span>{label}</span>
                   <div className="phase-track">
-                    <span className="phase-playhead" aria-hidden="true" style={{ left: position(time) }} />
                     {events.map(event => {
                       const { start } = event;
                       if (!start || event.type !== type) return null;
@@ -69,18 +91,16 @@ export function PhaseTimeline({ events, duration, time, onSeek, emptyMessage }: 
                 </div>
               );
             })}
-            <div className="phase-lane phase-axis">
-              <span />
-              <div><span>0 秒</span><span>{format(duration)}</span></div>
-            </div>
-          </div>
-          <div className="phase-current">
+      </div>
+      <div className="phase-lane phase-axis">
+        <span />
+        <div><span>0 秒</span><span>{format(time)}／{format(duration)}</span></div>
+      </div>
+          {events.length ? <div className="phase-current">
             {latest && <span>{describe(latest)}</span>}
             {latest?.start && <span>{latest.type === 'exit' ? '水中' : '回槳'}持續 {format(latest.time - latest.start.time)}</span>}
-            {!latest && <span>點選標記或區段回看</span>}
-          </div>
-        </>
-      ) : <p className="phase-empty">{emptyMessage}</p>}
+            {!latest && <span>拖曳白線或點選標記回看</span>}
+          </div> : <p className="phase-empty">{emptyMessage}</p>}
     </section>
   );
 }
