@@ -1,0 +1,257 @@
+"""管理 API。跑在另一個 port，只給主機本機用，沒有驗證；不要經反向代理公開。"""
+import asyncio
+import json
+import os
+import signal
+from datetime import datetime, timezone
+from time import monotonic
+from typing import Literal
+
+import uvicorn
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse, PlainTextResponse
+from pydantic import BaseModel, Field
+
+from . import store
+from .jobs import ACTIVE_STATUSES, reject_cross_site
+
+STARTED = monotonic()
+
+DESCRIPTION = """龍舟划槳網站的管理 API。
+
+- 位址是主機的 `http://127.0.0.1:18101`，沒有驗證。只能從主機本機（或 SSH tunnel）呼叫，不要經反向代理公開。
+- 回饋和影片是同一筆紀錄：影片只能透過回饋取得，刪除時一起刪。`video` 是 `null` 代表沒有捐贈影片。
+- 要把資料搬走：讀 `/admin/feedback`，下載各筆影片，確認存好後再 `DELETE` 那一筆。
+- 下架（`PUT /admin/online` 送 `false`）期間公開網站回 503、進行中的分析全部中止、自動更新停止；恢復上架時一起恢復。重啟後維持原本的上下架狀態。
+- `/admin/logs` 只有網站程式自己的 log；模型行程印出的錯誤要在主機看 `docker logs`。
+- 網站整個掛掉時這組 API 也不會回應，只能用主機的 `docker logs`、`docker restart`。
+- 帶 `Sec-Fetch-Site: cross-site` 的請求回 403。
+"""
+
+app = FastAPI(
+    title="dragon-boat admin API", version="1", description=DESCRIPTION,
+    docs_url="/admin/docs", redoc_url=None, openapi_url="/admin/openapi.json",
+    generate_unique_id_function=lambda route: route.name,
+    dependencies=[Depends(reject_cross_site)])
+
+
+class UpdateFailure(BaseModel):
+    at: str = Field(description="ISO 8601，UTC")
+    detail: str = Field(description="`pull` 代表連續拉不到 image；其餘是新版啟動失敗")
+
+
+class State(BaseModel):
+    online: bool
+    updated_at: str | None = Field(description="上次自動部署成功的時間（ISO 8601，UTC）；還沒有紀錄時是 null")
+    update_failure: UpdateFailure | None = Field(description="null 代表最近一次更新沒有失敗")
+
+
+class Donations(BaseModel):
+    count: int
+    used_bytes: int
+    limit_bytes: int
+
+
+class Status(State):
+    model_ready: bool
+    uptime_s: int
+    donations: Donations
+
+
+class Job(BaseModel):
+    id: str
+    status: Literal["uploading", "queued", "processing", "cancelling"]
+    phase: str = Field(description="只在 processing 時有意義：preparing、inference、finalizing")
+    total_frames: int = Field(description="讀完影片時間軸前是 0")
+    age_s: int = Field(description="從開始上傳起算的秒數")
+
+
+class HistoryItem(BaseModel):
+    status: Literal["succeeded", "failed", "cancelled"]
+    duration_s: float = Field(description="含上傳與排隊")
+    frames: int
+    created_at: str = Field(description="結束時間，UTC，格式 `YYYY-MM-DD HH:MM:SS`")
+
+
+class History(BaseModel):
+    total: int = Field(description="本次回傳的筆數，不是歷史總數")
+    failed: int
+    cancelled: int
+    items: list[HistoryItem]
+
+
+class Video(BaseModel):
+    size: int
+    url: str = Field(description="影片檔的路徑")
+
+
+class FeedbackRecord(BaseModel):
+    id: int
+    vote: Literal["up", "down"]
+    tags: list[str]
+    reason: str
+    created_at: str = Field(description="UTC，格式 `YYYY-MM-DD HH:MM:SS`")
+    video: Video | None
+
+
+def not_found(description):
+    return {404: {"description": description}}
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+async def serve(jobs, port):
+    app.state.jobs = jobs
+    server = uvicorn.Server(uvicorn.Config(
+        app, host="0.0.0.0", port=port, lifespan="off", access_log=False, log_config=None))
+    # serve() 會接管 signal，會蓋掉主服務的；改用不接管的 _serve()
+    task = asyncio.create_task(server._serve())
+
+    async def stop():
+        server.should_exit = True
+        await task
+
+    return stop
+
+
+def donation_path(name):
+    path = store.DONATIONS / name if name else None
+    return path if path and path.is_file() else None
+
+
+@app.get("/admin/status", response_model=Status, summary="網站狀態")
+def status(request: Request):
+    videos = [path.stat().st_size for path in store.DONATIONS.glob("*.mp4")]
+    return {
+        **store.load_state(),
+        "model_ready": bool(request.app.state.jobs.executable),
+        "uptime_s": round(monotonic() - STARTED),
+        "donations": {"count": len(videos), "used_bytes": sum(videos), "limit_bytes": store.DONATION_LIMIT},
+    }
+
+
+@app.get("/admin/jobs", response_model=list[Job], summary="進行中的分析")
+async def list_jobs(request: Request):
+    return [
+        {"id": job.id, "status": job.status, "phase": job.phase, "total_frames": job.total_frames,
+         "age_s": round(monotonic() - job.started_at)}
+        for job in request.app.state.jobs.items.values() if job.status in ACTIVE_STATUSES
+    ]
+
+
+@app.delete("/admin/jobs/{job_id}", status_code=204, response_class=Response,
+            summary="取消分析", responses=not_found("沒有這筆分析"))
+async def cancel_job(job_id: str, request: Request):
+    jobs = request.app.state.jobs
+    job = jobs.items.get(job_id)
+    if not job:
+        raise HTTPException(404, "沒有這筆分析。")
+    jobs.discard(job)
+
+
+@app.get("/admin/history", response_model=History, summary="最近的分析紀錄，新的在前")
+def history(limit: int = Query(50, description="取最近幾筆，限制在 1–1000")):
+    with store.database() as db:
+        rows = db.execute(
+            "SELECT status, duration_s, frames, created_at FROM analysis ORDER BY id DESC LIMIT ?",
+            (max(1, min(limit, 1000)),)).fetchall()
+    items = [dict(zip(("status", "duration_s", "frames", "created_at"), row)) for row in rows]
+    return {
+        "total": len(items),
+        "failed": sum(item["status"] == "failed" for item in items),
+        "cancelled": sum(item["status"] == "cancelled" for item in items),
+        "items": items,
+    }
+
+
+@app.get("/admin/feedback", response_model=list[FeedbackRecord], summary="回饋列表（含影片資訊），新的在前")
+def list_feedback(vote: Literal["up", "down"] | None = None):
+    with store.database() as db:
+        rows = db.execute(
+            "SELECT id, vote, tags, reason, created_at, video FROM feedback "
+            "WHERE ?1 IS NULL OR vote = ?1 ORDER BY id DESC", (vote,)).fetchall()
+    result = []
+    for feedback_id, choice, tags, reason, created_at, name in rows:
+        path = donation_path(name)
+        video = {"size": path.stat().st_size, "url": f"/admin/feedback/{feedback_id}/video"} if path else None
+        result.append({"id": feedback_id, "vote": choice, "tags": json.loads(tags), "reason": reason,
+                       "created_at": created_at, "video": video})
+    return result
+
+
+def feedback_video(feedback_id):
+    with store.database() as db:
+        row = db.execute("SELECT video FROM feedback WHERE id = ?", (feedback_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "沒有這筆回饋。")
+    return donation_path(row[0])
+
+
+@app.get("/admin/feedback/{feedback_id}/video", response_class=FileResponse, summary="該筆回饋的影片，支援 Range",
+         responses={200: {"content": {"video/mp4": {}}}, **not_found("沒有這筆回饋，或沒有影片")})
+def download(feedback_id: int):
+    path = feedback_video(feedback_id)
+    if not path:
+        raise HTTPException(404, "這筆回饋沒有影片。")
+    return FileResponse(path, media_type="video/mp4")
+
+
+@app.delete("/admin/feedback/{feedback_id}", status_code=204, response_class=Response,
+            summary="刪除回饋和它的影片，無法復原", responses=not_found("沒有這筆回饋"))
+def delete_feedback(feedback_id: int):
+    path = feedback_video(feedback_id)
+    if path:
+        path.unlink()
+    with store.database() as db:
+        db.execute("DELETE FROM feedback WHERE id = ?", (feedback_id,))
+
+
+@app.get("/admin/logs", response_class=PlainTextResponse, summary="網站 log 的最後幾行")
+def logs(lines: int = Query(200, description="限制在 1–5000")):
+    text = []
+    for path in (store.LOG.with_name(store.LOG.name + ".1"), store.LOG):
+        if path.is_file():
+            text += path.read_text(encoding="utf-8", errors="replace").splitlines()
+    return "\n".join(text[-max(1, min(lines, 5000)):])
+
+
+class Online(BaseModel):
+    online: bool
+
+
+@app.put("/admin/online", response_model=State, summary="下架或恢復上架（連同自動更新）")
+async def set_online(data: Online, request: Request):
+    state = store.load_state()
+    state["online"] = data.online
+    store.save_state(state)
+    if not data.online:
+        jobs = request.app.state.jobs
+        for job in list(jobs.items.values()):
+            jobs.discard(job)
+    return state
+
+
+@app.post("/admin/restart", status_code=202, response_class=Response, summary="重啟網站，進行中的分析會中斷")
+async def restart():
+    # 結束自己，由 container 的 restart policy 拉起來
+    asyncio.get_running_loop().call_later(0.5, os.kill, os.getpid(), signal.SIGTERM)
+
+
+class UpdateReport(BaseModel):
+    event: Literal["deployed", "failed", "recovered"]
+    detail: str = Field(default="", max_length=200)
+
+
+@app.post("/admin/update-report", status_code=204, response_class=Response,
+          summary="部署腳本回報更新結果（管理介面不要呼叫）")
+async def update_report(data: UpdateReport):
+    state = store.load_state()
+    if data.event == "deployed":
+        state.update(updated_at=now(), update_failure=None)
+    elif data.event == "failed":
+        state["update_failure"] = {"at": now(), "detail": data.detail}
+    elif (state["update_failure"] or {}).get("detail") == data.detail:
+        state["update_failure"] = None
+    store.save_state(state)

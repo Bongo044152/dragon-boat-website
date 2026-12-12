@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 from time import monotonic
 
+from . import store
 from .jobs import RESULT_SECONDS, log_timing
 
 
@@ -114,9 +115,13 @@ async def run_job(jobs, job):
             result = None
         log_timing(job.id, "cleanup", started)
         log_timing(job.id, "server_total_" + ("cancelled" if expired else "ready" if result is not None else "failed"), job.started_at)
+    outcome = "cancelled" if expired else "succeeded" if result is not None else "failed"
     if expired:
         jobs.items.pop(job.id, None)
     else:
         job.result = result
         job.expires = monotonic() + RESULT_SECONDS
-        job.status = "succeeded" if result is not None else "failed"
+        job.status = outcome
+    with store.database() as db:
+        db.execute("INSERT INTO analysis(status, duration_s, frames) VALUES (?, ?, ?)",
+                   (outcome, round(monotonic() - job.started_at, 1), job.total_frames))

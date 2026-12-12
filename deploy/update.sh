@@ -13,19 +13,37 @@ export DOCKER_CONFIG=$config/docker
 
 repo=${DRAGON_REPO:-ghcr.io/bongo044152/dragon-boat-website}
 url=http://127.0.0.1:${DRAGON_PORT:-18100}/
+admin=http://127.0.0.1:${DRAGON_ADMIN_HOST_PORT:-18101}/admin
 
 up() { DRAGON_IMAGE=$1 docker compose up -d --no-build; }
 healthy() { curl -fs --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null "$url"; }
+# 回報結果給網站（管理 API 的 status 會顯示）；回報失敗不影響部署
+report() {
+    curl -fs -m 5 --retry 10 --retry-delay 1 --retry-all-errors -o /dev/null \
+        -H 'Content-Type: application/json' -d "{\"event\":\"$1\",\"detail\":\"${2:-}\"}" \
+        "$admin/update-report" || true
+}
+
+# 下架時停止自動更新。網站沒回應時照常更新
+if curl -fs -m 5 "$admin/status" 2>/dev/null | grep -q '"online":false'; then
+    exit 0
+fi
 
 # 失敗會觸發通知，而這支每分鐘跑一次：pull 連續第 5 次失敗才回報，之後保持安靜
 if ! docker pull -q "$repo:prod" >/dev/null; then
     failures=$(($(cat "$state/pull-failures" 2>/dev/null || echo 0) + 1))
     echo "$failures" > "$state/pull-failures"
     echo "pull failed ($failures)"
-    [ "$failures" -ne 5 ] || exit 1
+    if [ "$failures" -eq 5 ]; then
+        report failed pull
+        exit 1
+    fi
     exit 0
 fi
-rm -f "$state/pull-failures"
+if [ -f "$state/pull-failures" ]; then
+    rm "$state/pull-failures"
+    report recovered pull
+fi
 new=$(docker image inspect -f '{{.Id}}' "$repo:prod")
 container=$(DRAGON_IMAGE=$repo:prod docker compose ps -aq web)
 old=
@@ -42,6 +60,7 @@ if up "$repo:prod" && healthy; then
     for id in $(docker images --no-trunc -q "$repo" | sort -u); do
         [ "$id" = "$new" ] || [ "$id" = "$old" ] || docker rmi -f "$id" >/dev/null || true
     done
+    report deployed
     echo "deployed"
     exit 0
 fi
@@ -53,5 +72,8 @@ if [ -n "$old" ]; then
     up "$repo:rollback"
     healthy
     echo "rolled back to $old"
+    report failed "new version unhealthy, rolled back"
+else
+    report failed "new version unhealthy"
 fi
 exit 1

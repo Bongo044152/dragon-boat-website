@@ -1,8 +1,9 @@
 import asyncio
 import json
+import logging
 import os
-import sqlite3
 from contextlib import asynccontextmanager
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from time import monotonic
 from typing import Annotated, Literal
@@ -10,36 +11,37 @@ from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from . import admin, store
 from .jobs import Jobs, client_address, log_timing, receive_video, reject_cross_site, validate_upload
 
 DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
-DATA = Path(os.getenv("DRAGON_MVP_DATA", "/data/mvp"))
-DONATIONS = DATA / "donations"
-FEEDBACK_DB = DATA / "feedback.sqlite3"
-DONATION_LIMIT = 5 * 1024**3
 
 
 @asynccontextmanager
 async def lifespan(app):
-    DONATIONS.mkdir(parents=True, exist_ok=True, mode=0o700)
-    for part in DONATIONS.glob(".upload-*.part"):
+    store.init()
+    for part in store.DONATIONS.glob(".upload-*.part"):
         part.unlink()
-    with sqlite3.connect(FEEDBACK_DB) as db:
-        db.execute("""CREATE TABLE IF NOT EXISTS feedback (
-            id INTEGER PRIMARY KEY, vote TEXT NOT NULL, tags TEXT NOT NULL,
-            reason TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-        )""")
+    log_file = RotatingFileHandler(store.LOG, maxBytes=1024 * 1024, backupCount=1, encoding="utf-8")
+    log_file.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    logging.getLogger("uvicorn.error").addHandler(log_file)
     app.state.jobs = Jobs()
     app.state.donation_uploading = False
     watcher = asyncio.create_task(app.state.jobs.watch())
+    port = os.getenv("DRAGON_ADMIN_PORT")
+    stop_admin = await admin.serve(app.state.jobs, int(port)) if port else None
     try:
         yield
     finally:
+        if stop_admin:
+            await stop_admin()
         await app.state.jobs.close(watcher)
+        logging.getLogger("uvicorn.error").removeHandler(log_file)
+        log_file.close()
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -62,6 +64,17 @@ async def prevent_api_caching(request, call_next):
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@app.middleware("http")
+async def maintenance(request, call_next):
+    if store.load_state()["online"]:
+        return await call_next(request)
+    message = "網站維護中，請稍後再試。"
+    if request.url.path.startswith("/api/"):
+        return JSONResponse({"detail": message}, status_code=503, headers={"Cache-Control": "no-store"})
+    return HTMLResponse(f'<!doctype html><meta charset="utf-8"><title>維護中</title><p>{message}</p>',
+                        status_code=503, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/jobs", status_code=201)
@@ -128,12 +141,12 @@ def completed_job(job_id, request):
 @app.put("/api/jobs/{job_id}/feedback", status_code=204, response_class=Response)
 async def feedback(job_id: str, data: Feedback, request: Request):
     job = completed_job(job_id, request)
-    if not job.feedback_saved:
+    if job.feedback_id is None:
         tags = list(dict.fromkeys(tag.strip() for tag in data.tags if tag.strip()))
-        with sqlite3.connect(FEEDBACK_DB) as db:
-            db.execute("INSERT INTO feedback(vote, tags, reason) VALUES (?, ?, ?)",
-                       (data.vote, json.dumps(tags, ensure_ascii=False), data.reason.strip()))
-        job.feedback_saved = True
+        with store.database() as db:
+            job.feedback_id = db.execute(
+                "INSERT INTO feedback(vote, tags, reason) VALUES (?, ?, ?)",
+                (data.vote, json.dumps(tags, ensure_ascii=False), data.reason.strip())).lastrowid
 
 
 @app.post("/api/jobs/{job_id}/donation", status_code=204, response_class=Response)
@@ -142,20 +155,28 @@ async def donate(job_id: str, request: Request):
     job = completed_job(job_id, request)
     if request.headers.get("x-donate-video") != "yes":
         raise HTTPException(400, "請先確認同意保留影片。")
-    if not job.feedback_saved:
+    if job.feedback_id is None:
         raise HTTPException(409, "請先送出反饋。")
     if job.donation == "saved":
         return
     if request.app.state.donation_uploading:
         raise HTTPException(503, "目前有其他影片正在提供，請稍後再試。")
-    stored = sum(path.stat().st_size for path in DONATIONS.glob("*.mp4"))
-    if stored >= DONATION_LIMIT:
+    stored = sum(path.stat().st_size for path in store.DONATIONS.glob("*.mp4"))
+    if stored >= store.DONATION_LIMIT:
         raise HTTPException(507, "素材區已滿，暫時無法收影片。")
     request.app.state.donation_uploading = True
-    temporary = DONATIONS / f".upload-{uuid4().hex}.part"
+    temporary = store.DONATIONS / f".upload-{uuid4().hex}.part"
     try:
-        await receive_video(request, temporary, DONATION_LIMIT - stored)
-        temporary.replace(DONATIONS / f"{uuid4().hex}.mp4")
+        await receive_video(request, temporary, store.DONATION_LIMIT - stored)
+        video = store.DONATIONS / f"{uuid4().hex}.mp4"
+        temporary.replace(video)
+        with store.database() as db:
+            linked = db.execute("UPDATE feedback SET video = ? WHERE id = ?",
+                                (video.name, job.feedback_id)).rowcount
+        if not linked:
+            # 上傳途中回饋被管理端刪掉：影片不能沒有對應的回饋
+            video.unlink()
+            raise HTTPException(409, "這筆反饋已移除，影片未保留。")
         job.donation = "saved"
     finally:
         temporary.unlink(missing_ok=True)

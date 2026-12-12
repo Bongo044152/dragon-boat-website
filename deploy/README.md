@@ -12,9 +12,10 @@ push `main` → CI 通過後建 model image 推到 GHCR（tag = commit SHA）→
 | `~/.config/dragon-boat/env` | 設定值 |
 | `~/.config/dragon-boat/docker/` | GHCR 登入 |
 | `~/.local/state/dragon-boat/` | 部署失敗紀錄 |
+| `127.0.0.1:18101` | 管理 API（見下） |
 | `~/.config/systemd/user/` | `custom-dragon-boat-update.{service,timer}` |
 
-權重在 image 內（來源是 repo 的 `model/`）。反饋與捐贈影片在 Docker volume `dragon-boat_data`。
+權重在 image 內（來源是 repo 的 `model/`）。反饋、捐贈影片、分析紀錄、上下架狀態與網站 log 在 Docker volume `dragon-boat_data`。
 
 ## 一次性設定
 
@@ -29,6 +30,20 @@ push `main` → CI 通過後建 model image 推到 GHCR（tag = commit SHA）→
 查看紀錄：`journalctl --user -u custom-dragon-boat-update`。
 
 部署失敗，或 pull 連續 5 次失敗時，透過主機上的 `custom-failure-notify` 通知。
+
+## 管理 API
+
+`http://127.0.0.1:18101`，沒有驗證，只綁本機；不要在反向代理加指向它的設定。同一台主機上的任何程式都能呼叫。
+
+規格是本資料夾的 [admin-api.json](admin-api.json)（OpenAPI）。網站執行中也可看 `/admin/openapi.json`，或用 `ssh -L 18101:127.0.0.1:18101 server` 後開 <http://127.0.0.1:18101/admin/docs>（Swagger UI，介面的 JS 從 CDN 載入）。
+
+改了 `backend/app/admin.py` 要重新匯出規格：
+
+```bash
+curl -s http://127.0.0.1:18101/admin/openapi.json | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin), ensure_ascii=False, indent=2))' > deploy/admin-api.json
+```
+
+下架期間 `update.sh` 不做任何事。舊資料庫啟動時會自動補上 `feedback.video` 欄；加欄位之前捐贈的影片沒有對應關係，不會出現在回饋列表。
 
 ## 改資料庫結構
 

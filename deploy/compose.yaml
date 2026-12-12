@@ -23,8 +23,11 @@ services:
     command: [taskset, -c, "${DRAGON_CPU_LIST:-0,2,4,6,8,10}", python, -m, uvicorn, app.main:app, --host, 0.0.0.0, --port, '8000', --workers, '1', --no-access-log]
     environment:
       DRAGON_MODEL_EXECUTABLE: /usr/local/bin/run-yolo11n-pose
+      DRAGON_ADMIN_PORT: "8001"
     ports:
       - "127.0.0.1:${DRAGON_PORT:-18100}:8000"
+      # 管理 API 沒有驗證，只綁本機
+      - "127.0.0.1:${DRAGON_ADMIN_HOST_PORT:-18101}:8001"
     volumes:
       - data:/data
 volumes:

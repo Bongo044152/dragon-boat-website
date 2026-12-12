@@ -43,7 +43,7 @@ class Job:
     total_frames: int = 0
     result: dict | None = None
     run: asyncio.Task | None = None
-    feedback_saved: bool = False
+    feedback_id: int | None = None
     donation: str = ""
 
 
@@ -142,7 +142,7 @@ def client_address(request):
     return forwarded or (request.client.host if request.client else "")
 
 
-def reject_cross_site(request):
+def reject_cross_site(request: Request):
     if request.headers.get("sec-fetch-site") == "cross-site":
         raise HTTPException(403, "請從本站操作。")
 

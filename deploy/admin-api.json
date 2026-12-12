@@ -1,0 +1,783 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "dragon-boat admin API",
+    "description": "龍舟划槳網站的管理 API。\n\n- 位址是主機的 `http://127.0.0.1:18101`，沒有驗證。只能從主機本機（或 SSH tunnel）呼叫，不要經反向代理公開。\n- 回饋和影片是同一筆紀錄：影片只能透過回饋取得，刪除時一起刪。`video` 是 `null` 代表沒有捐贈影片。\n- 要把資料搬走：讀 `/admin/feedback`，下載各筆影片，確認存好後再 `DELETE` 那一筆。\n- 下架（`PUT /admin/online` 送 `false`）期間公開網站回 503、進行中的分析全部中止、自動更新停止；恢復上架時一起恢復。重啟後維持原本的上下架狀態。\n- `/admin/logs` 只有網站程式自己的 log；模型行程印出的錯誤要在主機看 `docker logs`。\n- 網站整個掛掉時這組 API 也不會回應，只能用主機的 `docker logs`、`docker restart`。\n- 帶 `Sec-Fetch-Site: cross-site` 的請求回 403。\n",
+    "version": "1"
+  },
+  "paths": {
+    "/admin/status": {
+      "get": {
+        "summary": "網站狀態",
+        "operationId": "status",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/jobs": {
+      "get": {
+        "summary": "進行中的分析",
+        "operationId": "list_jobs",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Job"
+                  },
+                  "type": "array",
+                  "title": "Response List Jobs"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/jobs/{job_id}": {
+      "delete": {
+        "summary": "取消分析",
+        "operationId": "cancel_job",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "沒有這筆分析"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/history": {
+      "get": {
+        "summary": "最近的分析紀錄，新的在前",
+        "operationId": "history",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "description": "取最近幾筆，限制在 1–1000",
+              "default": 50,
+              "title": "Limit"
+            },
+            "description": "取最近幾筆，限制在 1–1000"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/History"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/feedback": {
+      "get": {
+        "summary": "回饋列表（含影片資訊），新的在前",
+        "operationId": "list_feedback",
+        "parameters": [
+          {
+            "name": "vote",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "up",
+                    "down"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vote"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FeedbackRecord"
+                  },
+                  "title": "Response List Feedback"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/feedback/{feedback_id}/video": {
+      "get": {
+        "summary": "該筆回饋的影片，支援 Range",
+        "operationId": "download",
+        "parameters": [
+          {
+            "name": "feedback_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Feedback Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "video/mp4": {}
+            }
+          },
+          "404": {
+            "description": "沒有這筆回饋，或沒有影片"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/feedback/{feedback_id}": {
+      "delete": {
+        "summary": "刪除回饋和它的影片，無法復原",
+        "operationId": "delete_feedback",
+        "parameters": [
+          {
+            "name": "feedback_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Feedback Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "沒有這筆回饋"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/logs": {
+      "get": {
+        "summary": "網站 log 的最後幾行",
+        "operationId": "logs",
+        "parameters": [
+          {
+            "name": "lines",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "description": "限制在 1–5000",
+              "default": 200,
+              "title": "Lines"
+            },
+            "description": "限制在 1–5000"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/online": {
+      "put": {
+        "summary": "下架或恢復上架（連同自動更新）",
+        "operationId": "set_online",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Online"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/State"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/restart": {
+      "post": {
+        "summary": "重啟網站，進行中的分析會中斷",
+        "operationId": "restart",
+        "responses": {
+          "202": {
+            "description": "Successful Response"
+          }
+        }
+      }
+    },
+    "/admin/update-report": {
+      "post": {
+        "summary": "部署腳本回報更新結果（管理介面不要呼叫）",
+        "operationId": "update_report",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Donations": {
+        "properties": {
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "used_bytes": {
+            "type": "integer",
+            "title": "Used Bytes"
+          },
+          "limit_bytes": {
+            "type": "integer",
+            "title": "Limit Bytes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "count",
+          "used_bytes",
+          "limit_bytes"
+        ],
+        "title": "Donations"
+      },
+      "FeedbackRecord": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "vote": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down"
+            ],
+            "title": "Vote"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At",
+            "description": "UTC，格式 `YYYY-MM-DD HH:MM:SS`"
+          },
+          "video": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Video"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "vote",
+          "tags",
+          "reason",
+          "created_at",
+          "video"
+        ],
+        "title": "FeedbackRecord"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "History": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "description": "本次回傳的筆數，不是歷史總數"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "cancelled": {
+            "type": "integer",
+            "title": "Cancelled"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryItem"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "failed",
+          "cancelled",
+          "items"
+        ],
+        "title": "History"
+      },
+      "HistoryItem": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "succeeded",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "duration_s": {
+            "type": "number",
+            "title": "Duration S",
+            "description": "含上傳與排隊"
+          },
+          "frames": {
+            "type": "integer",
+            "title": "Frames"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At",
+            "description": "結束時間，UTC，格式 `YYYY-MM-DD HH:MM:SS`"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "duration_s",
+          "frames",
+          "created_at"
+        ],
+        "title": "HistoryItem"
+      },
+      "Job": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "uploading",
+              "queued",
+              "processing",
+              "cancelling"
+            ],
+            "title": "Status"
+          },
+          "phase": {
+            "type": "string",
+            "title": "Phase",
+            "description": "只在 processing 時有意義：preparing、inference、finalizing"
+          },
+          "total_frames": {
+            "type": "integer",
+            "title": "Total Frames",
+            "description": "讀完影片時間軸前是 0"
+          },
+          "age_s": {
+            "type": "integer",
+            "title": "Age S",
+            "description": "從開始上傳起算的秒數"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "phase",
+          "total_frames",
+          "age_s"
+        ],
+        "title": "Job"
+      },
+      "Online": {
+        "properties": {
+          "online": {
+            "type": "boolean",
+            "title": "Online"
+          }
+        },
+        "type": "object",
+        "required": [
+          "online"
+        ],
+        "title": "Online"
+      },
+      "State": {
+        "properties": {
+          "online": {
+            "type": "boolean",
+            "title": "Online"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At",
+            "description": "上次自動部署成功的時間（ISO 8601，UTC）；還沒有紀錄時是 null"
+          },
+          "update_failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UpdateFailure"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null 代表最近一次更新沒有失敗"
+          }
+        },
+        "type": "object",
+        "required": [
+          "online",
+          "updated_at",
+          "update_failure"
+        ],
+        "title": "State"
+      },
+      "Status": {
+        "properties": {
+          "online": {
+            "type": "boolean",
+            "title": "Online"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At",
+            "description": "上次自動部署成功的時間（ISO 8601，UTC）；還沒有紀錄時是 null"
+          },
+          "update_failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UpdateFailure"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null 代表最近一次更新沒有失敗"
+          },
+          "model_ready": {
+            "type": "boolean",
+            "title": "Model Ready"
+          },
+          "uptime_s": {
+            "type": "integer",
+            "title": "Uptime S"
+          },
+          "donations": {
+            "$ref": "#/components/schemas/Donations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "online",
+          "updated_at",
+          "update_failure",
+          "model_ready",
+          "uptime_s",
+          "donations"
+        ],
+        "title": "Status"
+      },
+      "UpdateFailure": {
+        "properties": {
+          "at": {
+            "type": "string",
+            "title": "At",
+            "description": "ISO 8601，UTC"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "description": "`pull` 代表連續拉不到 image；其餘是新版啟動失敗"
+          }
+        },
+        "type": "object",
+        "required": [
+          "at",
+          "detail"
+        ],
+        "title": "UpdateFailure"
+      },
+      "UpdateReport": {
+        "properties": {
+          "event": {
+            "type": "string",
+            "enum": [
+              "deployed",
+              "failed",
+              "recovered"
+            ],
+            "title": "Event"
+          },
+          "detail": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Detail",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "event"
+        ],
+        "title": "UpdateReport"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "Video": {
+        "properties": {
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url",
+            "description": "影片檔的路徑"
+          }
+        },
+        "type": "object",
+        "required": [
+          "size",
+          "url"
+        ],
+        "title": "Video"
+      }
+    }
+  }
+}
