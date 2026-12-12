@@ -61,7 +61,7 @@ docker compose -f compose.yaml -f compose.model.yaml -f compose.gpu.yaml up -d -
 
 ## 管理 API
 
-部署版在另一個 port 提供管理 API（健康檢查與版本、狀態、分析、反饋與影片、log、上下架、重啟），只綁主機本機、沒有驗證。用法見 [deploy/README.md](deploy/README.md#管理-api)，規格是 [deploy/admin-api.json](deploy/admin-api.json)。本機的 `compose.yaml` 沒有開啟；要開就設環境變數 `DRAGON_ADMIN_PORT` 並對應 port。
+部署版在另一個 port 提供管理 API（健康檢查與版本、狀態、分析、反饋與影片、log、上下架、重啟），只綁主機本機、沒有驗證。用法見 [deploy/README.md](deploy/README.md#管理-api)，規格是 [deploy/admin-api.json](deploy/admin-api.json)；前端使用的公開 API 規格是 [deploy/public-api.json](deploy/public-api.json)。本機的 `compose.yaml` 沒有開啟；要開就設環境變數 `DRAGON_ADMIN_PORT` 並對應 port。
 
 ## 維護、404 與中斷訊息
 

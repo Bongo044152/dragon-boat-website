@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import admin, pages, store
+from . import admin, pages, schemas, store
 from .jobs import (INTERRUPTIONS, Jobs, client_address, log_timing, receive_video, reject_cross_site,
                    validate_upload)
 
@@ -36,7 +36,7 @@ async def lifespan(app):
     app.state.donation_uploading = False
     watcher = asyncio.create_task(app.state.jobs.watch())
     port = os.getenv("DRAGON_ADMIN_PORT")
-    stop_admin = await admin.serve(app.state.jobs, watcher, int(port)) if port else None
+    stop_admin = await admin.serve(app, watcher, int(port)) if port else None
     try:
         yield
     finally:
@@ -47,7 +47,9 @@ async def lifespan(app):
         log_file.close()
 
 
-app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None,
+              title="dragon-boat public API", version=schemas.VERSION, description=schemas.DESCRIPTION,
+              generate_unique_id_function=lambda route: route.name)
 
 
 class Feedback(BaseModel):
@@ -87,7 +89,9 @@ async def maintenance(request, call_next):
     return JSONResponse({"detail": message}, status_code=503, headers={"Cache-Control": "no-store"})
 
 
-@app.post("/api/jobs", status_code=201)
+@app.post("/api/jobs", status_code=201, summary="上傳影片並建立分析",
+          responses=schemas.responses(400, 403, 408, 410, 413, 415, 422, 429, 503) | {201: {"model": schemas.Created}},
+          openapi_extra=schemas.request_spec(token=False, video=True))
 async def upload(request: Request):
     validate_upload(request)
     jobs = request.app.state.jobs
@@ -109,7 +113,9 @@ async def upload(request: Request):
             jobs.discard(job)
 
 
-@app.get("/api/jobs/{job_id}")
+@app.get("/api/jobs/{job_id}", summary="查詢進度與結果",
+         responses=schemas.responses(404, 410, 422, 503) | {200: {"model": schemas.JobStatus}},
+         openapi_extra=schemas.request_spec())
 async def status(job_id: str, request: Request, include_result: bool = True):
     jobs = request.app.state.jobs
     job = jobs.get(job_id, request)
@@ -139,7 +145,8 @@ async def status(job_id: str, request: Request, include_result: bool = True):
     return payload
 
 
-@app.delete("/api/jobs/{job_id}", status_code=204, response_class=Response)
+@app.delete("/api/jobs/{job_id}", status_code=204, response_class=Response, summary="取消分析",
+            responses=schemas.responses(403, 404, 410, 503), openapi_extra=schemas.request_spec())
 async def cancel(job_id: str, request: Request):
     reject_cross_site(request)
     jobs = request.app.state.jobs
@@ -154,7 +161,9 @@ def completed_job(job_id, request):
     return job
 
 
-@app.put("/api/jobs/{job_id}/feedback", status_code=204, response_class=Response)
+@app.put("/api/jobs/{job_id}/feedback", status_code=204, response_class=Response,
+         summary="送出反饋（每筆分析只收第一次）",
+         responses=schemas.responses(403, 404, 409, 410, 422, 503), openapi_extra=schemas.request_spec())
 async def feedback(job_id: str, data: Feedback, request: Request):
     job = completed_job(job_id, request)
     if job.feedback_id is None:
@@ -165,7 +174,10 @@ async def feedback(job_id: str, data: Feedback, request: Request):
                 (data.vote, json.dumps(tags, ensure_ascii=False), data.reason.strip())).lastrowid
 
 
-@app.post("/api/jobs/{job_id}/donation", status_code=204, response_class=Response)
+@app.post("/api/jobs/{job_id}/donation", status_code=204, response_class=Response,
+          summary="提供原始影片（要先送出反饋）",
+          responses=schemas.responses(400, 403, 404, 408, 409, 410, 413, 415, 422, 503, 507),
+          openapi_extra=schemas.request_spec(video=True, headers=[("x-donate-video", "yes")]))
 async def donate(job_id: str, request: Request):
     validate_upload(request)
     job = completed_job(job_id, request)
@@ -199,8 +211,8 @@ async def donate(job_id: str, request: Request):
         request.app.state.donation_uploading = False
 
 
-@app.get("/")
-@app.get("/demo")
+@app.get("/", include_in_schema=False)
+@app.get("/demo", include_in_schema=False)
 def index():
     if not (DIST / "index.html").is_file():
         raise HTTPException(503, "請先建置前端。")

@@ -14,12 +14,12 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
-from . import store
+from . import schemas, store
 from .jobs import ACTIVE_STATUSES, reject_cross_site
 
 STARTED = monotonic()
 # 不相容的變更（刪路徑、改欄位或語意）進主版號；只新增進次版號
-API_VERSION = "1.1"
+API_VERSION = "1.2"
 
 DESCRIPTION = """龍舟划槳網站的管理 API。
 
@@ -27,6 +27,8 @@ DESCRIPTION = """龍舟划槳網站的管理 API。
 - 位址是主機的 `http://127.0.0.1:18101`，沒有驗證。只能從主機本機（或 SSH tunnel）呼叫，不要經反向代理公開。
 - 回饋和影片是同一筆紀錄：影片只能透過回饋取得，刪除時一起刪。`video` 是 `null` 代表沒有捐贈影片。
 - 要把資料搬走：讀 `/admin/feedback`，下載各筆影片，確認存好後再 `DELETE` 那一筆。
+- 這組 API 不受下架影響，下架期間照常可用。
+- 網站前端用的公開 API 規格在 `GET /admin/public-openapi.json`。
 - 下架（`PUT /admin/online` 送 `false`）期間公開網站回 503、進行中的分析全部中止、自動更新停止；恢復上架時一起恢復。重啟後維持原本的上下架狀態。
 - `/admin/logs` 只有網站程式自己的 log；模型行程印出的錯誤要在主機看 `docker logs`。
 - 網站整個掛掉時這組 API 也不會回應，只能用主機的 `docker logs`、`docker restart`。
@@ -121,8 +123,9 @@ def now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-async def serve(jobs, watcher, port):
-    app.state.jobs = jobs
+async def serve(public, watcher, port):
+    app.state.public = public
+    app.state.jobs = public.state.jobs
     app.state.watcher = watcher
     server = uvicorn.Server(uvicorn.Config(
         app, host="0.0.0.0", port=port, lifespan="off", access_log=False, log_config=None))
@@ -157,6 +160,11 @@ def health(request: Request):
     return JSONResponse({"ok": ok, "checks": checks, "online": store.load_state()["online"],
                          "api_version": API_VERSION, "commit": os.getenv("DRAGON_COMMIT", "unknown")},
                         status_code=200 if ok else 503)
+
+
+@app.get("/admin/public-openapi.json", summary="公開 API 的 OpenAPI 規格")
+def public_openapi(request: Request):
+    return schemas.public_spec(request.app.state.public)
 
 
 @app.get("/admin/status", response_model=Status, summary="網站狀態")

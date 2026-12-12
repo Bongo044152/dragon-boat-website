@@ -43,18 +43,22 @@ push `main` → CI 通過後建 model image 推到 GHCR（tag = commit SHA）→
 
 ```json
 {"ok": true, "checks": {"database": true, "model": true, "worker": true},
- "online": true, "api_version": "1.1", "commit": "<git SHA>"}
+ "online": true, "api_version": "1.2", "commit": "<git SHA>"}
 ```
 
 - 有檢查沒通過回 503。下架不算不健康。
 - `api_version`：不相容的變更（刪路徑、改欄位或語意）進主版號，只新增進次版號。呼叫端遇到不認得的主版號就不要操作。版本在 `backend/app/admin.py` 的 `API_VERSION`，改 API 時要一起改。
 - `commit`：CI 建 image 時帶入的 git SHA。
 
+網站前端用的公開 API（18100 的 `/api/`）規格是 [public-api.json](public-api.json)，執行中也可從管理 port 的 `/admin/public-openapi.json` 取得。公開 port 不提供規格。
+
 改了 `backend/app/admin.py` 要重新匯出規格：
 
 ```bash
 curl -s http://127.0.0.1:18101/admin/openapi.json | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin), ensure_ascii=False, indent=2))' > deploy/admin-api.json
 ```
+
+公開 API 同樣的指令，路徑換成 `/admin/public-openapi.json`，輸出到 `deploy/public-api.json`。版本在 `backend/app/schemas.py` 的 `VERSION`。
 
 下架期間 `update.sh` 不做任何事。舊資料庫啟動時會自動補上 `feedback.video` 欄；加欄位之前捐贈的影片沒有對應關係，不會出現在回饋列表。
 

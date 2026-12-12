@@ -173,6 +173,12 @@
 - 本機用 web image 加假推論腳本，以 Chrome 驗證各種中斷訊息、404、維護頁與上傳途中下架。未用真實模型，手機未驗證。
 - 已部署到 `server`（`ceddc0c`，含 `314925e`），公開網址的首頁與 404 頁確認過。接手第一步：用手機原片跑一次轉檔、分析與疊圖。
 
+### 2026-12-13｜公開 API 規格（Claude Code 協助 Bongo）
+
+- 新增 `deploy/public-api.json`（說明在 `backend/app/schemas.py`），管理 port 可取得同一份。管理 API 版本升到 `1.2`。
+- 本機確認公開 port 不提供規格、下架期間管理 API 照常回應、上傳正常。
+- 與本次提交一起部署到 `server`，以 `/admin/health` 的 `commit` 確認版本。
+
 ### 交接範本
 
 - 日期、負責人與任務：
