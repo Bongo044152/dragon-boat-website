@@ -285,22 +285,20 @@ export function ResultPlayer({ file, result, feedback, videoSaved, onVideoSaved,
         const state = Math.min(root, tip.y) > level ? '完全沒入'
           : Math.max(root, tip.y) < level ? '完全離水' : '部分沒入';
         label += ` · ${state}`;
-        ctx.strokeStyle = '#fff02d';
-        ctx.beginPath();
-        ctx.moveTo(x(row[3]), y(root));
-        ctx.lineTo(x(tip.x), y(tip.y));
-        ctx.stroke();
+        const bladePath = new Path2D();
+        bladePath.moveTo(x(row[3]), y(root));
+        bladePath.lineTo(x(tip.x), y(tip.y));
+        const waterY = y(level);
         ctx.save();
-        ctx.beginPath();
-        ctx.rect(0, y(level), width, height - y(level));
-        ctx.clip();
-        ctx.strokeStyle = '#36e0db';
         ctx.lineWidth = 5 * ratio;
         ctx.lineCap = 'butt';
+        ctx.strokeStyle = '#ffb45c';
+        ctx.stroke(bladePath);
         ctx.beginPath();
-        ctx.moveTo(x(row[1]), y(row[2]));
-        ctx.lineTo(x(tip.x), y(tip.y));
-        ctx.stroke();
+        ctx.rect(0, waterY, width, height - waterY);
+        ctx.clip();
+        ctx.strokeStyle = '#36e0db';
+        ctx.stroke(bladePath);
         ctx.restore();
 
         ctx.fillStyle = '#8fffe1';
@@ -449,7 +447,7 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
         </section>
         <section className="result-options">
           <h3>分析設定</h3>
-      {lineVisible && <label className="blade-ratio">槳葉占全槳長度（綠點為估算槳尖）
+      {lineVisible && <label className="blade-ratio">槳葉占全槳長度（橘色長度為估計槳葉）
         <input type="range" min="1" max="99" value={blade} onChange={event => setBlade(event.currentTarget.valueAsNumber)} />
         {blade}%
       </label>}
