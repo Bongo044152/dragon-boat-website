@@ -25,6 +25,7 @@ export function ResultPlayer({ file, result, feedback, videoSaved, onVideoSaved,
   skipSaveReminder, onSkipSaveReminder }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const angleOverlay = useRef<HTMLDivElement>(null);
+  const selectingAngle = useRef(false);
   const canvas = useRef<HTMLCanvasElement>(null);
   const waterlineArea = useRef<HTMLDivElement>(null);
   const lineDrag = useRef<{ y: number; height: number } | null>(null);
@@ -238,6 +239,14 @@ export function ResultPlayer({ file, result, feedback, videoSaved, onVideoSaved,
     const ctx = layer?.getContext('2d');
     if (!player || !layer || !ctx) return;
     let callback = 0;
+    const angle = angleOverlay.current;
+    const updateAngle = (value: string) => {
+      if (!angle || angle.textContent === value || selectingAngle.current) return;
+      const selection = document.getSelection();
+      if (selection && !selection.isCollapsed
+        && (angle.contains(selection.anchorNode) || angle.contains(selection.focusNode))) return;
+      angle.textContent = value;
+    };
 
     const draw = (time: number) => {
       const size = layer.getBoundingClientRect();
@@ -261,10 +270,8 @@ export function ResultPlayer({ file, result, feedback, videoSaved, onVideoSaved,
       const x = (point: number) => (width - displayedWidth) / 2 + point * displayedWidth / result.width;
       const y = (point: number) => (height - displayedHeight) / 2 + point * displayedHeight / result.height;
       const row = drawTrail(ctx, result, time, frames, x, y, ratio);
-      const overlay = angleOverlay.current;
-      if (!overlay) return;
       if (!row || (row[1] === row[3] && row[2] === row[4])) {
-        overlay.textContent = '目前未追蹤到槳';
+        updateAngle('目前未追蹤到槳');
         return;
       }
       const angle = paddleAngle(row[3] - row[1], row[4] - row[2]);
@@ -307,10 +314,18 @@ export function ResultPlayer({ file, result, feedback, videoSaved, onVideoSaved,
 ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
         }
       }
-      overlay.textContent = label;
+      updateAngle(label);
     };
 
     const redraw = () => draw(player.currentTime);
+    const finishSelection = () => {
+      if (!selectingAngle.current) return;
+      selectingAngle.current = false;
+      redraw();
+    };
+    const refreshReadout = () => {
+      if (player.paused) redraw();
+    };
     const usesVideoFrames = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
     const onFrame: VideoFrameRequestCallback = (_now, metadata) => {
       draw(metadata.mediaTime);
@@ -322,6 +337,9 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
     observer.observe(layer);
     player.addEventListener('loadeddata', redraw);
     player.addEventListener('seeked', redraw);
+    window.addEventListener('pointerup', finishSelection);
+    window.addEventListener('pointercancel', finishSelection);
+    document.addEventListener('selectionchange', refreshReadout);
     redraw();
     return () => {
       if (usesVideoFrames) player.cancelVideoFrameCallback(callback);
@@ -329,6 +347,9 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
       observer.disconnect();
       player.removeEventListener('loadeddata', redraw);
       player.removeEventListener('seeked', redraw);
+      window.removeEventListener('pointerup', finishSelection);
+      window.removeEventListener('pointercancel', finishSelection);
+      document.removeEventListener('selectionchange', refreshReadout);
     };
   }, [frames, result, phases, line, blade]);
 
@@ -360,7 +381,8 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
             stage.current?.style.setProperty('--ar', `${event.currentTarget.videoWidth} / ${event.currentTarget.videoHeight}`);
           }} />
         <canvas ref={canvas} className="paddle-overlay" aria-hidden="true" />
-        <div className="angle-overlay" ref={angleOverlay} />
+        <div className="angle-overlay" ref={angleOverlay}
+          onPointerDown={event => { if (event.button === 0) selectingAngle.current = true; }} />
         {lineVisible && (
           <div ref={waterlineArea} className="waterline-area">
             <div className="waterline" style={{ top: `${line}%` }} aria-hidden="true" />

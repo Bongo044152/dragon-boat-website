@@ -152,7 +152,8 @@ h2 { margin: 0; font-size: 1.25rem; }
 .save-reminder-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .feedback-actions { display: grid; gap: 8px; margin-top: 12px; }
 
-.angle-overlay { position: absolute; top: 10px; left: 12px; padding: 6px 10px; border-radius: 6px; pointer-events: none; background: #061323cc; color: white; white-space: pre-line; font-variant-numeric: tabular-nums; font-weight: 600; }
+.angle-overlay { position: absolute; top: 10px; left: 12px; padding: 6px 10px; border-radius: 6px; background: #061323cc; color: white; white-space: pre-line; font-variant-numeric: tabular-nums; font-weight: 600; }
+.angle-overlay, .result-metrics dd, .phase-current { cursor: text; -webkit-user-select: text; user-select: text; }
 .angle-overlay:empty { display: none; }
 
 .analysis-layout-result { grid-template-columns: minmax(0, 1fr); }
