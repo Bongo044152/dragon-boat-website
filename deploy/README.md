@@ -29,3 +29,32 @@ push `main` → CI 通過後建 model image 推到 GHCR（tag = commit SHA）→
 查看紀錄：`journalctl --user -u custom-dragon-boat-update`。
 
 部署失敗，或 pull 連續 5 次失敗時，透過主機上的 `custom-failure-notify` 通知。
+
+## 改資料庫結構
+
+程式不會自動 migration。順序很重要：timer 沒停就 Deploy，新版會直接接上舊資料庫。
+
+1. 改程式與 `compose.yaml`，push `main`，等 CI 通過。先不要 Deploy。
+2. 在 `server` 停 timer 和網站，備份資料庫：
+
+   ```bash
+   cd ~/src/dragon-boat-website/deploy
+   systemctl --user stop custom-dragon-boat-update.timer
+   docker compose --env-file ~/.config/dragon-boat/env stop
+   mkdir -p ~/.local/share/dragon-boat/backup
+   docker cp dragon-boat-web-1:/data/mvp/feedback.sqlite3 ~/.local/share/dragon-boat/backup/feedback-$(date +%F-%H%M).sqlite3
+   ```
+
+3. 手動改資料庫（`docker compose --env-file ~/.config/dragon-boat/env run --rm --no-deps web python`，路徑 `/data/mvp/feedback.sqlite3`），需要時複製新的 `compose.yaml`。
+4. GitHub 執行 **Deploy**。
+5. 啟動：
+
+   ```bash
+   systemctl --user start custom-dragon-boat-update.service
+   docker compose --env-file ~/.config/dragon-boat/env up -d
+   systemctl --user start custom-dragon-boat-update.timer
+   ```
+
+   `update.sh` 只在 image 有變時重建容器，所以要再跑一次 `up -d`，只改資料庫或 `compose.yaml` 時網站才會起來。
+
+新版啟動失敗會退回舊 image，但資料庫不會還原；需要時用步驟 2 的備份還原。
