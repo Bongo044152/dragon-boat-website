@@ -185,6 +185,13 @@
 - 本機以假的接收端驗證規則比對與發送，沒有打過真的 Discord。
 - 與本次提交一起部署到 `server`。部署後尚未設定 webhook。
 
+### 2026-12-13｜團隊雲端模式（Claude Code 協助 Bongo）
+
+- 依 Dragon Cloud 端提出的需求實作前端：`cloud.ts`、`DemoPage.tsx`、`ResultPlayer.tsx`、`VideoPicker.tsx`。後端與 API 未改。
+- 本機用 Chrome 加假的雲端小視窗驗證：無憑證時不出現、憑證保存與網址清除、其他來源訊息被忽略、從雲端選、影片與 CSV 存雲端、彈出視窗被擋。尚未和真的 Dragon Cloud 串接。
+- 待確認：需求寫 `blade` 是槳尖端，但網站畫面把模型第二點當槳根再估算槳尖（見「驗收流程」）。
+- 與本次提交一起部署到 `server`。接手第一步：和 Dragon Cloud 實際串接驗收。
+
 ### 交接範本
 
 - 日期、負責人與任務：

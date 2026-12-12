@@ -8,10 +8,11 @@ type VideoPickerProps = {
   disabled?: boolean;
   processingLabel?: string;
   children?: ReactNode;
+  extraAction?: ReactNode;
   onSelect: (file: File | null) => void;
 };
 
-export function VideoPicker({ file, uploadedName, confirmed, disabled, processingLabel, children, onSelect }: VideoPickerProps) {
+export function VideoPicker({ file, uploadedName, confirmed, disabled, processingLabel, children, extraAction, onSelect }: VideoPickerProps) {
   const input = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const [dragging, setDragging] = useState(false);
@@ -52,6 +53,8 @@ export function VideoPicker({ file, uploadedName, confirmed, disabled, processin
     </button>
   );
 
+  const actions = extraAction ? <div className="picker-actions">{chooseButton}{extraAction}</div> : chooseButton;
+
   return (
     <div className="file-picker">
       <input
@@ -67,7 +70,7 @@ export function VideoPicker({ file, uploadedName, confirmed, disabled, processin
       />
       {confirmed ? (
         <>
-          <div className="video-toolbar">{selectionInfo}{chooseButton}</div>
+          <div className="video-toolbar">{selectionInfo}{actions}</div>
           <div className="video-stage">{children}</div>
         </>
       ) : (
@@ -97,7 +100,7 @@ export function VideoPicker({ file, uploadedName, confirmed, disabled, processin
         >
           <span className="upload-symbol" aria-hidden="true">↑</span>
           {selectionInfo}
-          {chooseButton}
+          {actions}
         </div>
       )}
     </div>

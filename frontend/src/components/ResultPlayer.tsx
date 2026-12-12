@@ -4,6 +4,7 @@ import { PhaseTimeline } from './PhaseTimeline';
 import { estimatePaddleTip, paddlePhases, paddleAngle } from './paddlePhases';
 import { drawTrail } from './drawTrail';
 import type { ExportMessage } from './exportWorker';
+import { openCloud, paddleCsv, ticket, type CloudWindow } from './cloud';
 
 type Frame = [number] | [number, number, number, number, number];
 export type PaddleResult = { width: number; height: number; frames: Frame[] };
@@ -30,7 +31,15 @@ export function ResultPlayer({ file, result, feedback }: { file: File; result: P
   const [blade, setBlade] = useState(30);
   const phases = useMemo(() => lineVisible ? paddlePhases(result, line, blade) : null, [result, line, lineVisible, blade]);
 
-  useEffect(() => () => exporter.current?.terminate(), []);
+  const cloud = useRef<CloudWindow | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [cloudNote, setCloudNote] = useState('');
+
+  useEffect(() => () => { exporter.current?.terminate(); cloud.current?.close(); }, []);
+
+  const baseName = file.name.replace(/\.mp4$/i, '');
+  const videoName = `${baseName}_槳影.mp4`;
+  const csvName = `${baseName}_槳座標.csv`;
 
   function stopExport() {
     exporter.current?.terminate();
@@ -38,7 +47,15 @@ export function ResultPlayer({ file, result, feedback }: { file: File; result: P
     setExportPercent(null);
   }
 
-  function download() {
+  function saveLocal(blob: Blob, name: string) {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = name;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  }
+
+  function exportVideo(done: (video: Blob) => void, failed?: () => void) {
     const worker = new Worker(new URL('./exportWorker.ts', import.meta.url), { type: 'module' });
     exporter.current = worker;
     setExportError(false);
@@ -46,23 +63,56 @@ export function ResultPlayer({ file, result, feedback }: { file: File; result: P
     const fail = () => {
       stopExport();
       setExportError(true);
+      failed?.();
     };
     worker.onerror = fail;
     worker.onmessage = ({ data }: MessageEvent<ExportMessage>) => {
       if ('percent' in data) {
         setExportPercent(data.percent);
       } else if ('video' in data) {
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(data.video);
-        link.download = `${file.name.replace(/\.mp4$/i, '')}_槳影.mp4`;
-        link.click();
-        window.setTimeout(() => URL.revokeObjectURL(link.href), 60000);
         stopExport();
+        done(data.video);
       } else {
         fail();
       }
     };
     worker.postMessage({ file, result, frames });
+  }
+
+  function endCloudSave(note = '') {
+    cloud.current?.close();
+    cloud.current = null;
+    stopExport();
+    setSaving(false);
+    setCloudNote(note);
+  }
+
+  // 小視窗要在 click 當下開；檔案備妥且收到 dc:ready 之後才送出
+  function saveToCloud(name: string, prepare: (done: (blob: Blob) => void) => void) {
+    let ready = false;
+    let blob: Blob | null = null;
+    const send = () => {
+      if (ready && blob) cloud.current?.send({ type: 'dc:save', v: 1, files: [{ name, blob }] });
+    };
+    const win = openCloud('/site/save', (message) => {
+      if (message.type === 'dc:ready') {
+        ready = true;
+        send();
+      } else if (message.type === 'dc:saved') {
+        endCloudSave(`已存到雲端：${String(message.folder)}`);
+      }
+    }, () => endCloudSave());
+    if (!win) {
+      setCloudNote('瀏覽器擋下了雲端視窗，請允許本站的彈出視窗後再試一次。');
+      return;
+    }
+    cloud.current = win;
+    setSaving(true);
+    setCloudNote('');
+    prepare((done) => {
+      blob = done;
+      send();
+    });
   }
 
   function updateFrames(value: number) {
@@ -304,15 +354,35 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
       </div>
         </section>
       <div className="result-export">
-        {exportPercent === null ? (
-          <button type="button" className="button button-outline" onClick={download}>下載槳影影片</button>
+        {exportPercent === null ? !saving && (
+          <>
+            <button type="button" className="button button-outline"
+              onClick={() => exportVideo((video) => saveLocal(video, videoName))}>下載槳影影片</button>
+            {ticket && (
+              <>
+                <button type="button" className="button button-outline"
+                  onClick={() => saveToCloud(videoName, (done) => exportVideo(done, () => endCloudSave()))}>影片存到雲端</button>
+                <button type="button" className="button button-outline"
+                  onClick={() => saveLocal(paddleCsv(result), csvName)}>下載 CSV</button>
+                <button type="button" className="button button-outline"
+                  onClick={() => saveToCloud(csvName, (done) => done(paddleCsv(result)))}>CSV 存到雲端</button>
+              </>
+            )}
+          </>
         ) : (
           <>
             <progress aria-label="影片匯出進度" value={exportPercent} max={100} />
             <span>匯出中 {exportPercent}%</span>
-            <button type="button" className="button button-outline" onClick={stopExport}>取消匯出</button>
+            <button type="button" className="button button-outline" onClick={saving ? () => endCloudSave() : stopExport}>取消匯出</button>
           </>
         )}
+        {saving && exportPercent === null && (
+          <>
+            <span role="status">請在雲端視窗完成儲存…</span>
+            <button type="button" className="button button-outline" onClick={() => endCloudSave()}>取消</button>
+          </>
+        )}
+        {cloudNote && <p role="status">{cloudNote}</p>}
         {exportError && <p className="error" role="alert">匯出失敗，請改用新版 Chrome 或 Edge 再試一次。</p>}
       </div>
       {feedback}

@@ -4,6 +4,7 @@ import { ResultPlayer, type PaddleResult } from '../components/ResultPlayer';
 import { ResultFeedback } from '../components/ResultFeedback';
 import { inspectVideo, MAX_UPLOAD_BYTES } from '../components/uploadMedia';
 import type { CompressMessage } from '../components/compressWorker';
+import { openCloud, ticket, type CloudWindow } from '../components/cloud';
 
 type JobStatus = 'queued' | 'processing' | 'succeeded' | 'failed';
 type Job = { id: string; token: string; status: JobStatus };
@@ -213,6 +214,33 @@ export function DemoPage() {
     worker.postMessage({ file, width: details.targetWidth, height: details.targetHeight });
   }
 
+  // 雲端已經把影片送進排隊，這裡只接手同一筆分析
+  const takeCloudJob = useRef<(file: File, id: string, token: string) => void>(() => {});
+  takeCloudJob.current = (picked, pickedId, pickedToken) => {
+    uploadRequest.current?.abort();
+    cancelCompression();
+    clearJob();
+    setChecked(null);
+    setInspectionError('');
+    setFile(picked);
+    setJob({ id: pickedId, token: pickedToken, status: 'queued' });
+  };
+  const picker = useRef<CloudWindow | null>(null);
+  useEffect(() => () => picker.current?.close(), []);
+
+  function pickFromCloud() {
+    const win = openCloud('/site/pick', (message) => {
+      const picked = message.file;
+      const next = message.job as { id?: unknown; token?: unknown } | undefined;
+      if (message.type !== 'dc:picked' || !(picked instanceof File)
+        || typeof next?.id !== 'string' || typeof next.token !== 'string') return;
+      takeCloudJob.current(picked, next.id, next.token);
+      win?.send({ type: 'dc:ack', v: 1 });
+    }, () => {});
+    picker.current = win;
+    setError(win ? '' : '瀏覽器擋下了雲端視窗，請允許本站的彈出視窗後再試一次。');
+  }
+
   const progress = job?.status === 'processing' ? analysis?.progress : null;
   const progressPercent = progress ? Math.floor(progress.processed * 100 / progress.total) : null;
   const analysisLabel = job?.status === 'queued' ? (analysis?.ahead ? `排隊中，前面還有 ${analysis.ahead} 人` : '排隊中')
@@ -227,6 +255,8 @@ export function DemoPage() {
           <h2 id="input-heading">影片分析</h2>
           {error && <p className="error" role="alert">{error}</p>}
           <VideoPicker file={file} confirmed={!!job} disabled={uploading || compression !== null}
+            extraAction={ticket && <button type="button" className="button button-outline"
+              disabled={uploading || active || compression !== null} onClick={pickFromCloud}>從雲端選</button>}
             processingLabel={uploading ? '上傳中' : compression !== null ? '本機轉檔中' : undefined} onSelect={(next) => {
             clearJob();
             setChecked(null);

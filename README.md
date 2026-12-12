@@ -63,6 +63,14 @@ docker compose -f compose.yaml -f compose.model.yaml -f compose.gpu.yaml up -d -
 
 部署版在另一個 port 提供管理 API（健康檢查與版本、狀態、分析、反饋與影片、log、上下架、重啟、Discord 推送規則），只綁主機本機、沒有驗證。用法見 [deploy/README.md](deploy/README.md#管理-api)，規格是 [deploy/admin-api.json](deploy/admin-api.json)；前端使用的公開 API 規格是 [deploy/public-api.json](deploy/public-api.json)。本機的 `compose.yaml` 沒有開啟；要開就設環境變數 `DRAGON_ADMIN_PORT` 並對應 port。
 
+## 團隊雲端模式
+
+從 Dragon Cloud 用 `https://www.dragon.bongo.men/#dc=<憑證>` 開啟時，該分頁多出「從雲端選」、CSV 下載與「存到雲端」。沒有憑證時畫面和一般訪客相同。憑證只存在 `sessionStorage`，網站不解析、不送給自己的伺服器。
+
+- 雲端網址寫死在 `frontend/src/components/cloud.ts`，小視窗訊息協定也在那裡與呼叫端。
+- 網站只和雲端的小視窗用 `postMessage` 溝通，回應不可帶 `Cross-Origin-Opener-Policy: same-origin`。
+- CSV 欄位是 `time_s,grip_x,grip_y,blade_x,blade_y`，`blade` 是模型回傳的第二個點，沒偵測到的幀只有時間。
+
 ## 維護、404 與中斷訊息
 
 - 下架時頁面顯示「網站維護中」，不存在的網址顯示 404 頁（`backend/app/pages.py`，不依賴前端建置）。
