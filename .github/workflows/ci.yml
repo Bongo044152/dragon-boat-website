@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check compose files
+        env:
+          DRAGON_MODEL_DIR: /tmp
+        run: docker compose -f compose.yaml -f compose.model.yaml -f compose.gpu.yaml config -q
+
+      # 只建最後的 web stage；model stage 需要 torch 與權重，不在 CI 範圍
+      - name: Build image
+        run: docker build -t dragon-boat-web:ci .
+
+      - name: Smoke test
+        run: |
+          docker run -d --name web -p 127.0.0.1:8000:8000 dragon-boat-web:ci
+          if ! curl -fsS --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null http://127.0.0.1:8000/; then
+            docker logs web
+            exit 1
+          fi

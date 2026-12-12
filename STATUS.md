@@ -13,6 +13,12 @@
 
 ## 暫停或交接紀錄
 
+### 2026-12-12｜CI 與 Claude review 觸發條件
+
+- 新增 `.github/workflows/ci.yml`：PR 與 push `main` 時檢查 compose 檔、建置 web image、啟動後確認首頁回應。不建置 `model` stage。
+- `claude-code-review.yml` 移除 `synchronize`，PR 之後的 push 不再自動重審；需要時留言 `@claude`。
+- 本機 Docker 以相同指令驗證通過。CD 尚未實作。
+
 ### 2026-12-10｜前端 Docker 環境
 
 - 已加入根目錄的 `compose.yaml` 與 `frontend/Dockerfile`。Node.js 依鎖定檔建置，Nginx 在容器中提供靜態檔案。
