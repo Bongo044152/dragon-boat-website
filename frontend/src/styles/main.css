@@ -133,6 +133,8 @@ h2 { margin: 0; font-size: 1.25rem; }
 .phase-track button:is(:hover, :focus-visible) .phase-tip { display: block; }
 .phase-marker, .phase-immersed, .phase-recovery { position: absolute; inset-block: 3px; border: 0; padding: 0; border-radius: 4px; cursor: pointer; }
 .phase-marker { width: 10px; transform: translateX(-50%); }
+/* 白線的拖曳區不能蓋住點狀標記；含 hover 一起寫，避免游標停上去時層級跳動 */
+.phase-track button.phase-marker, .phase-track button.phase-marker:is(:hover, :focus-visible) { z-index: 5; }
 .phase-marker:hover, .phase-marker:focus-visible, .phase-recovery:hover, .phase-recovery:focus-visible { z-index: 2; }
 .phase-entry { background: #8fd2bd; }
 .phase-exit { background: #93b4ee; }

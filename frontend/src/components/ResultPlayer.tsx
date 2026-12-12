@@ -4,7 +4,7 @@ import { PhaseTimeline } from './PhaseTimeline';
 import { estimatePaddleTip, paddlePhases, paddleAngle } from './paddlePhases';
 import { drawTrail } from './drawTrail';
 import type { ExportMessage } from './exportWorker';
-import { openCloud, paddleCsv, ticket, type CloudWindow } from './cloud';
+import { openCloud, paddleCsv, useTicket, type CloudWindow } from './cloud';
 
 type Frame = [number] | [number, number, number, number, number];
 export type PaddleResult = { width: number; height: number; frames: Frame[] };
@@ -23,6 +23,7 @@ type Props = {
 
 export function ResultPlayer({ file, result, feedback, videoSaved, onVideoSaved, pendingPick, onDismissReminder,
   skipSaveReminder, onSkipSaveReminder }: Props) {
+  const ticket = useTicket();
   const video = useRef<HTMLVideoElement>(null);
   const angleOverlay = useRef<HTMLDivElement>(null);
   const selectingAngle = useRef(false);
@@ -65,7 +66,7 @@ export function ResultPlayer({ file, result, feedback, videoSaved, onVideoSaved,
     return () => { if (dialog?.open) dialog.close(); };
   }, [showReminder]);
 
-  const baseName = file.name.replace(/\.mp4$/i, '');
+  const baseName = file.name.replace(/\.(mp4|mov)$/i, '');
   const videoName = `${baseName}_槳影.mp4`;
   const csvName = `${baseName}_槳座標.csv`;
 
@@ -146,6 +147,7 @@ export function ResultPlayer({ file, result, feedback, videoSaved, onVideoSaved,
     cloud.current = win;
     setSaving(true);
     setCloudNote('');
+    setExportError(false);
     prepare((done) => {
       blob = done;
       send();

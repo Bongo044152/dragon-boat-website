@@ -4,7 +4,7 @@ import { ResultPlayer, type PaddleResult } from '../components/ResultPlayer';
 import { ResultFeedback } from '../components/ResultFeedback';
 import { inspectVideo, MAX_UPLOAD_BYTES } from '../components/uploadMedia';
 import type { CompressMessage } from '../components/compressWorker';
-import { openCloud, ticket, type CloudWindow } from '../components/cloud';
+import { openCloud, useTicket, type CloudWindow } from '../components/cloud';
 
 type JobStatus = 'queued' | 'processing' | 'succeeded' | 'failed';
 type Job = { id: string; token: string; status: JobStatus };
@@ -43,6 +43,7 @@ function uploadVideo(file: File, report: (percent: number) => void, request: XML
 }
 
 export function DemoPage() {
+  const ticket = useTicket();
   const [file, setFile] = useState<File | null>(null);
   const [checked, setChecked] = useState<CheckedVideo | null>(null);
   const [inspectionError, setInspectionError] = useState('');
@@ -182,6 +183,8 @@ export function DemoPage() {
       setError('影片超過 512 MiB，請選擇較小的檔案。');
       return;
     }
+    // 開著的選片視窗之後送來的影片會蓋掉這次分析
+    picker.current?.close();
     clearJob();
     setUploadPercent(0);
     const request = new XMLHttpRequest();
@@ -237,7 +240,11 @@ export function DemoPage() {
 
   // 雲端已經把影片送進排隊，這裡只接手同一筆分析
   const takeCloudJob = useRef<(file: File, id: string, token: string) => void>(() => {});
+  const takenJob = useRef('');
   takeCloudJob.current = (picked, pickedId, pickedToken) => {
+    // 雲端重送同一筆時，不能把正在用的分析當舊的刪掉
+    if (takenJob.current === pickedId) return;
+    takenJob.current = pickedId;
     uploadRequest.current?.abort();
     cancelCompression();
     clearJob();
