@@ -19,7 +19,7 @@ push `main` → CI 通過後建 model image 推到 GHCR（tag = commit SHA）→
 ## 一次性設定
 
 1. 建立上表路徑，放入部署檔。
-2. 建立 `~/.config/dragon-boat/env`，可以是空檔。port 預設 18100，可用 `DRAGON_PORT` 改。
+2. 建立 `~/.config/dragon-boat/env`。port 預設 18100，可用 `DRAGON_PORT` 改。Docker 是 rootless 時要加 `DOCKER_HOST=unix:///run/user/<uid>/docker.sock`，因為獨立的 `DOCKER_CONFIG` 讀不到原本的 context。
 3. `docker --config ~/.config/dragon-boat/docker login ghcr.io`，密碼用只有 `read:packages` 的 personal access token (classic)。
 4. 在 GitHub 跑一次 Deploy，再手動跑 `update.sh`。
 5. `systemctl --user daemon-reload && systemctl --user enable --now custom-dragon-boat-update.timer`。

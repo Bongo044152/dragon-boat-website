@@ -21,6 +21,12 @@
 
 ## 暫停或交接紀錄
 
+### 2026-12-12｜主機部署完成
+
+- `server` 已啟用 `custom-dragon-boat-update.timer`，網站在 `127.0.0.1:18100`，版本 `68ae5ec`。
+- 以 2 秒合成影片走完上傳、推論、取回結果，約 5 秒。尚未用真實影片驗收。
+- 接手第一步：設定 Caddy 指向 `127.0.0.1:18100`，再用團隊原片驗收。之後發版：GitHub Actions 執行 **Deploy**。
+
 ### 2026-12-12｜權重進 repo
 
 - `model/paddle_pose_n3f960_s3_ep98.pt` 會烤進 `model` image，部署端不再掛載模型資料夾。`compose.model.yaml` 的掛載保留，本機操作不變。
