@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { PhaseTimeline } from './PhaseTimeline';
-import { paddlePhases, paddleAngle } from './paddlePhases';
+import { estimatePaddleTip, paddlePhases, paddleAngle } from './paddlePhases';
 import { drawTrail } from './drawTrail';
 import type { ExportMessage } from './exportWorker';
 
@@ -121,12 +121,17 @@ export function ResultPlayer({ file, result, feedback }: { file: File; result: P
       const angle = paddleAngle(row[3] - row[1], row[4] - row[2]);
       let label = `槳角 ${angle.toFixed(1)}°`;
       if (phases) {
-        const root = row[4] - (row[4] - row[2]) * blade / 100;
+        const root = row[4];
+        const tip = estimatePaddleTip(row, blade);
         const level = result.height * line / 100;
-        const state = Math.min(root, row[4]) > level ? '完全沒入'
-          : Math.max(root, row[4]) < level ? '完全離水' : '部分沒入';
+        const state = Math.min(root, tip.y) > level ? '完全沒入'
+          : Math.max(root, tip.y) < level ? '完全離水' : '部分沒入';
         label += ` · ${state}`;
-        const rootX = x(row[3] - (row[3] - row[1]) * blade / 100);
+        ctx.strokeStyle = '#fff02d';
+        ctx.beginPath();
+        ctx.moveTo(x(row[3]), y(root));
+        ctx.lineTo(x(tip.x), y(tip.y));
+        ctx.stroke();
         ctx.save();
         ctx.beginPath();
         ctx.rect(0, y(level), width, height - y(level));
@@ -136,13 +141,13 @@ export function ResultPlayer({ file, result, feedback }: { file: File; result: P
         ctx.lineCap = 'butt';
         ctx.beginPath();
         ctx.moveTo(x(row[1]), y(row[2]));
-        ctx.lineTo(x(row[3]), y(row[4]));
+        ctx.lineTo(x(tip.x), y(tip.y));
         ctx.stroke();
         ctx.restore();
 
         ctx.fillStyle = '#8fffe1';
         ctx.beginPath();
-        ctx.arc(rootX, y(root), 5 * ratio, 0, Math.PI * 2);
+        ctx.arc(x(tip.x), y(tip.y), 5 * ratio, 0, Math.PI * 2);
         ctx.fill();
 
         let index = phases.events.length - 1;
@@ -243,7 +248,7 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
       </div>
       </div>
       {phases && <PhaseTimeline events={phases.events}
-        emptyMessage={phases.tipCrossed ? '槳尖曾穿越水平線，但未記錄到完整入水或出水。請確認綠點（槳葉上緣）與藍點（槳尖）的位置。'
+        emptyMessage={phases.tipCrossed ? '槳尖曾穿越水平線，但未記錄到完整入水或出水。請確認藍點（槳根）與綠點（估算槳尖）的位置。'
           : phases.interrupted ? '追蹤曾中斷，連續影格中未偵測到完整入水或出水。'
           : '目前未偵測到完整入水或出水。請確認水平線與槳葉比例。'} duration={duration} time={time} onSeek={(position) => {
         if (video.current) {
@@ -267,8 +272,8 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
         </section>
         <section className="result-options">
           <h3>分析設定</h3>
-      {lineVisible && <label className="blade-ratio">槳葉占全槳長度（綠點為估算上緣）
-        <input type="range" min="1" max="100" value={blade} onChange={event => setBlade(event.currentTarget.valueAsNumber)} />
+      {lineVisible && <label className="blade-ratio">槳葉占全槳長度（綠點為估算槳尖）
+        <input type="range" min="1" max="99" value={blade} onChange={event => setBlade(event.currentTarget.valueAsNumber)} />
         {blade}%
       </label>}
       <div className="result-player-controls">
