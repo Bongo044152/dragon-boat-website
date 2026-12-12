@@ -1,0 +1,6 @@
+[Unit]
+Description=Update dragon-boat website
+
+[Service]
+Type=oneshot
+ExecStart=%h/dragon-boat/update.sh

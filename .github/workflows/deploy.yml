@@ -1,0 +1,28 @@
+name: Deploy
+
+# 只把指定版本標成 prod；server 會自己拉下來換版。回退就填舊的 commit SHA 再跑一次。
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 要部署的 main commit（完整 SHA），留空 = 目前 main
+        required: false
+
+permissions:
+  packages: write
+
+concurrency:
+  group: deploy
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ghcr.io/bongo044152/dragon-boat-website
+      SHA: ${{ inputs.sha || github.sha }}
+    steps:
+      - name: Log in to GHCR
+        run: echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Tag as prod
+        run: docker buildx imagetools create -t "$IMAGE:prod" "$IMAGE:$SHA"

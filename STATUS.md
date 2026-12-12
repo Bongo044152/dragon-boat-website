@@ -13,6 +13,12 @@
 
 ## 暫停或交接紀錄
 
+### 2026-12-12｜CD（pull 式部署）
+
+- CI 在 `main` 通過後建 CPU model image 推到 GHCR；`deploy.yml` 手動把指定 commit 標成 `prod`；`server` 用 `deploy/update.sh` 加 systemd timer 拉取。設定步驟見 `deploy/README.md`。
+- `update.sh` 已用本機臨時 registry 驗證首次部署、無變更、壞版本回退、不重試、下一版部署。
+- 尚未驗證：`server` 端設定、GHCR 拉取、真實模型推論。
+
 ### 2026-12-12｜CI 與 Claude review 觸發條件
 
 - 新增 `.github/workflows/ci.yml`：PR 與 push `main` 時檢查 compose 檔、建置 web image、啟動後確認首頁回應。不建置 `model` stage。
