@@ -201,6 +201,8 @@ def check_video(path: Path):
         video = info["streams"][0]
         width, height = video["width"], video["height"]
         duration = float(info["format"]["duration"])
+        if min(width, height) < 720:
+            raise HTTPException(422, "影片短邊須至少 720 像素。")
         if min(width, height) > 1080 or max(width, height) > 1920 or duration > 300:
             raise HTTPException(422, "請選擇最長 5 分鐘、畫質不超過 1080p 的影片。")
         if not duration > 0:

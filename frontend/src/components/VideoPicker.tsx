@@ -6,11 +6,12 @@ type VideoPickerProps = {
   uploadedName?: string;
   confirmed: boolean;
   disabled?: boolean;
+  processingLabel?: string;
   children?: ReactNode;
   onSelect: (file: File | null) => void;
 };
 
-export function VideoPicker({ file, uploadedName, confirmed, disabled, children, onSelect }: VideoPickerProps) {
+export function VideoPicker({ file, uploadedName, confirmed, disabled, processingLabel, children, onSelect }: VideoPickerProps) {
   const input = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const [dragging, setDragging] = useState(false);
@@ -21,10 +22,10 @@ export function VideoPicker({ file, uploadedName, confirmed, disabled, children,
     if (disabled || !files?.length) return;
 
     const candidate = files[0];
-    if (files.length > 1 || !/\.mp4$/i.test(candidate.name)) {
+    if (files.length > 1 || !/\.(mp4|mov)$/i.test(candidate.name)) {
       // 換檔失敗時取消待上傳的舊檔，已上傳的任務則保留。
       if (!confirmed) onSelect(null);
-      setError(files.length > 1 ? '一次只能選擇一支 MP4 影片' : '請選擇 MP4 影片');
+      setError(files.length > 1 ? '一次只能選擇一支影片' : '請選擇 MP4 或 MOV 影片');
       return;
     }
 
@@ -38,9 +39,9 @@ export function VideoPicker({ file, uploadedName, confirmed, disabled, children,
       {filename ? (
         <>
           <p className="drop-label filename">{filename}</p>
-          <p className="file-status">{confirmed ? '影片已上傳' : disabled ? '上傳中' : '待上傳'}</p>
+          <p className="file-status">{confirmed ? '影片已上傳' : processingLabel ?? '待上傳'}</p>
         </>
-      ) : <p className="drop-label">拖放一支 MP4 影片到這裡</p>}
+      ) : <p className="drop-label">拖放一支 MP4 或 MOV 影片到這裡</p>}
       {error && <p className="error">{error}</p>}
     </div>
   );
@@ -56,7 +57,7 @@ export function VideoPicker({ file, uploadedName, confirmed, disabled, children,
       <input
         ref={input}
         type="file"
-        accept=".mp4,video/mp4"
+        accept=".mp4,.mov,video/mp4,video/quicktime"
         aria-label="選擇原始影片"
         hidden
         onChange={(event) => {

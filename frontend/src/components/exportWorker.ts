@@ -15,6 +15,7 @@ async function render({ file, result, frames }: ExportRequest) {
   const conversion = await Conversion.init({
     input: new Input({ source: new BlobSource(file), formats: ALL_FORMATS }),
     output,
+    audio: { codec: 'aac', bitrate: 128_000 },
     video: {
       codec: 'avc',
       quality: QUALITY_HIGH,
