@@ -174,9 +174,11 @@ h2 { margin: 0; font-size: 1.25rem; }
 .phase-axis span { white-space: nowrap; }
 .phase-current { margin-top: 8px; }
 .phase-empty { margin: 10px 0 0; }
-.save-reminder { width: min(100% - 32px, 460px); max-height: calc(100% - 32px); padding: 20px; border: 1px solid var(--border); border-radius: 14px; color: inherit; background: var(--surface); box-shadow: 0 20px 60px #0006; }
-.save-reminder::backdrop { background: #07111bd9; }
-.save-reminder p { margin: 10px 0; line-height: 1.5; }
+.save-reminder, .welcome-dialog { width: min(100% - 32px, 460px); max-height: calc(100% - 32px); padding: 20px; border: 1px solid var(--border); border-radius: 14px; color: inherit; background: var(--surface); box-shadow: 0 20px 60px #0006; }
+.save-reminder::backdrop, .welcome-dialog::backdrop { background: #07111bd9; }
+.save-reminder p, .welcome-dialog p { margin: 10px 0; line-height: 1.5; }
+.welcome-dialog form { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; }
+.welcome-option { display: flex; gap: 8px; align-items: center; color: var(--muted); }
 .save-reminder-option { display: flex; gap: 8px; align-items: center; color: var(--muted); }
 .save-reminder-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .feedback-actions { display: grid; gap: 8px; margin-top: 12px; }

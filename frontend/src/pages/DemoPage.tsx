@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { VideoPicker } from '../components/VideoPicker';
+import { WelcomeDialog } from '../components/WelcomeDialog';
 import { ResultPlayer, type PaddleResult } from '../components/ResultPlayer';
 import { ResultFeedback } from '../components/ResultFeedback';
 import { inspectVideo, MAX_UPLOAD_BYTES } from '../components/uploadMedia';
@@ -293,6 +294,7 @@ export function DemoPage() {
   return (
     <main className="shell workspace">
       <h1>室內龍舟划槳 Demo</h1>
+      <WelcomeDialog />
       <div className={result && file ? "analysis-layout analysis-layout-result" : "analysis-layout"}>
         <section className="panel analysis-panel" aria-labelledby="input-heading">
           <h2 id="input-heading">影片分析</h2>
