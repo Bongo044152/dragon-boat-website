@@ -21,6 +21,12 @@
 
 ## 暫停或交接紀錄
 
+### 2026-12-12｜對外開放與資源限制
+
+- Caddy 已把 `boat.bongo.men` 指向主機的 `127.0.0.1:18100`。
+- 同一 IP 最多同時 2 筆分析（`X-Forwarded-For`）；捐贈不限次數，5 GiB 滿了就拒收。
+- `deploy/compose.yaml` 加上記憶體 4 GB、pids 256、log 輪替、`cap_drop`、`no-new-privileges`。
+
 ### 2026-12-12｜部署失敗通知
 
 - 更新 unit 接上主機的 `custom-failure-notify`。pull 失敗連續第 5 次才通知一次。

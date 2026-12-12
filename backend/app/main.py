@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .jobs import Jobs, log_timing, receive_video, reject_cross_site, validate_upload
+from .jobs import Jobs, client_address, log_timing, receive_video, reject_cross_site, validate_upload
 
 DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 DATA = Path(os.getenv("DRAGON_MVP_DATA", "/data/mvp"))
@@ -68,7 +68,7 @@ async def prevent_api_caching(request, call_next):
 async def upload(request: Request):
     validate_upload(request)
     jobs = request.app.state.jobs
-    job = jobs.create()
+    job = jobs.create(client_address(request))
     try:
         await receive_video(request, job.folder / "input.mp4", timing_job=job.id)
         job.queued_at = monotonic()

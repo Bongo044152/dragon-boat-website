@@ -20,6 +20,8 @@ RESULT_SECONDS = 30 * 60
 MAX_ACTIVE = 4
 MAX_TRACKED = 16
 MAX_UPLOADS = 2
+MAX_ACTIVE_PER_CLIENT = 2
+ACTIVE_STATUSES = {"uploading", "queued", "processing", "cancelling"}
 logger = logging.getLogger("uvicorn.error")
 
 
@@ -32,6 +34,7 @@ class Job:
     id: str
     token: str
     folder: Path
+    client: str = ""
     expires: float = math.inf
     started_at: float = field(default_factory=monotonic)
     queued_at: float = 0.0
@@ -56,16 +59,19 @@ class Jobs:
         self.pending_cleanup: set[Path] = set()
         self.uploads = 0
 
-    def create(self):
+    def create(self, client):
         if not self.executable:
             raise HTTPException(503, "目前尚未設定推論模型。")
-        active = sum(job.status in {"uploading", "queued", "processing", "cancelling"} for job in self.items.values())
+        running = [job for job in self.items.values() if job.status in ACTIVE_STATUSES]
+        if sum(job.client == client for job in running) >= MAX_ACTIVE_PER_CLIENT:
+            raise HTTPException(429, f"同一個網路最多同時分析 {MAX_ACTIVE_PER_CLIENT} 支影片，請等其中一支完成。")
+        active = len(running)
         if self.pending_cleanup or self.uploads >= MAX_UPLOADS or active >= MAX_ACTIVE:
             raise HTTPException(503, "目前分析名額已滿，請稍後再試。")
         if len(self.items) >= MAX_TRACKED:
             self.discard(next(job for job in self.items.values() if job.status in {"succeeded", "failed"}))
         folder = Path(tempfile.mkdtemp(dir=self.root))
-        job = Job(folder.name, secrets.token_urlsafe(32), folder)
+        job = Job(folder.name, secrets.token_urlsafe(32), folder, client)
         self.items[job.id] = job
         self.uploads += 1
         return job
@@ -128,6 +134,12 @@ class Jobs:
             self.discard(job)
         await asyncio.gather(*running, return_exceptions=True)
         self.cleanup(self.root)
+
+
+def client_address(request):
+    # 反向代理把來源 IP 放在 X-Forwarded-For 最後一個；服務只聽 127.0.0.1，外部無法繞過代理。
+    forwarded = request.headers.get("x-forwarded-for", "").split(",")[-1].strip()
+    return forwarded or (request.client.host if request.client else "")
 
 
 def reject_cross_site(request):
