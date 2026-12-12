@@ -1,5 +1,7 @@
 # 部署
 
+> github repo: https://github.com/Bongo044152/dragon-boat-website
+
 push `main` → CI 通過後建 model image 推到 GHCR（tag = commit SHA）→ 在 GitHub Actions 手動執行 **Deploy** → `server` 每分鐘檢查 `prod`，有新版就換，失敗退回上一版。
 
 換版會中斷正在跑的分析。回退：Deploy 時填舊的 commit SHA。

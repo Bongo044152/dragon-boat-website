@@ -160,7 +160,7 @@
 - 資料庫：`feedback` 加 `video` 欄（啟動時自動補），新增 `analysis` 表。向後相容。
 - `update.sh` 下架時略過，並回報部署結果給網站。
 - 本機用部署用的 compose 與合成影片驗證過 API、舊 schema 升級、上下架、重啟，以及 `update.sh` 的部署、回退、pull 失敗。
-- 尚未部署。接手第一步：把 `deploy/` 的新版 `compose.yaml`、`update.sh`、`admin-api.json`、`README.md` 複製到 `server`，跑一次 **Deploy**，再把現有那筆測試回饋接上影片。
+- 已部署到 `server`（`2beabb5`），`deploy/` 檔案已同步，原有的一筆測試回饋已接上影片。部署前的資料庫備份在 `~/.local/share/dragon-boat/backup/`。接手第一步：依 `deploy/admin-api.json` 開發管理介面。
 
 ### 交接範本
 
