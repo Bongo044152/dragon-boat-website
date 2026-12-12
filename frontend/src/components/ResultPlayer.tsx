@@ -43,6 +43,7 @@ export function ResultPlayer({ file, result, feedback, videoSaved, onVideoSaved,
   const selectingAngle = useRef(false);
   const canvas = useRef<HTMLCanvasElement>(null);
   const videoFrame = useRef<HTMLDivElement>(null);
+  const tools = useRef<HTMLElement>(null);
   const overview = useRef<HTMLCanvasElement>(null);
   const [view, setView] = useState(defaultView);
   const zoomed = view.scale > 1;
@@ -395,7 +396,12 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
     };
     if (usesVideoFrames) callback = player.requestVideoFrameCallback(onFrame);
     else player.addEventListener('timeupdate', redraw);
-    const observer = new ResizeObserver(redraw);
+    const observer = new ResizeObserver(([entry]) => {
+      if (document.fullscreenElement !== stage.current) {
+        tools.current?.style.setProperty('--result-video-height', `${entry.contentRect.height}px`);
+      }
+      redraw();
+    });
     observer.observe(layer);
     player.addEventListener('loadeddata', redraw);
     player.addEventListener('seeked', redraw);
@@ -540,7 +546,7 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
           <button type="button" className="button button-outline transport-icon"
             aria-label={fullscreen ? '離開全螢幕' : '全螢幕'} title={fullscreen ? '離開全螢幕' : '全螢幕'}
             onClick={() => void (document.fullscreenElement ? document.exitFullscreen() : stage.current?.requestFullscreen())}>
-            <span aria-hidden="true">{fullscreen ? '×' : '⛶'}</span>
+            <span className={fullscreen ? 'fullscreen-symbol is-exit' : 'fullscreen-symbol'} aria-hidden="true" />
           </button>
         )}
       </div>
@@ -550,24 +556,23 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
           : phases.interrupted ? '追蹤曾中斷，連續影格中未偵測到完整入水或出水。'
           : '目前未偵測到完整入水或出水。請確認水平線與槳葉比例。'} duration={duration} time={time} onSeek={seek} />}
       </div>
-      <aside className="result-tools" aria-label="單槳數據與分析設定">
+      <aside ref={tools} className="result-tools" aria-label="單槳數據與分析設定">
         <section className="result-metrics">
           <h3>本槳數據</h3>
-          {entry ? (
-            <dl>
-              <div><dt>入水角度</dt><dd>{entry.angle.toFixed(1)}°</dd></div>
-              <div><dt>出水角度</dt><dd>{exit ? exit.angle.toFixed(1) + '°' : '—'}</dd></div>
-              <div><dt>水中時間</dt><dd>{exit ? (exit.time - entry.time).toFixed(2) + ' 秒' : '—'}</dd></div>
-              <div><dt>回槳時間</dt><dd>{recovery === undefined ? '—' : recovery.toFixed(2) + ' 秒'}</dd></div>
-            </dl>
-          ) : <p>{lineVisible ? '移動播放位置或選取時間軸上的入水標記。' : '開啟入水水平參考線以查看單槳數據。'}</p>}
+          <dl>
+            <div><dt>入水角度</dt><dd>{entry ? `${entry.angle.toFixed(1)}°` : '—'}</dd></div>
+            <div><dt>出水角度</dt><dd>{exit ? `${exit.angle.toFixed(1)}°` : '—'}</dd></div>
+            <div><dt>水中時間</dt><dd>{entry && exit ? `${(exit.time - entry.time).toFixed(2)} 秒` : '—'}</dd></div>
+            <div><dt>回槳時間</dt><dd>{recovery === undefined ? '—' : `${recovery.toFixed(2)} 秒`}</dd></div>
+          </dl>
         </section>
         <section className="result-options">
           <h3>分析設定</h3>
-      {lineVisible && <label className="blade-ratio">槳葉占全槳長度（橘色長度為估計槳葉）
-        <input type="range" min="1" max="99" value={blade} onChange={event => setBlade(event.currentTarget.valueAsNumber)} />
-        {blade}%
-      </label>}
+      <label className="blade-ratio">
+        <span>槳葉占全槳長度（橘色長度為估計槳葉）</span>
+        <input type="range" min="1" max="99" value={blade} disabled={!lineVisible} onChange={event => setBlade(event.currentTarget.valueAsNumber)} />
+        <output>{blade}%</output>
+      </label>
       <div className="result-player-controls">
         <div className="trail-duration">
           <label htmlFor={framesId}>槳影持續時間</label>
@@ -619,7 +624,7 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
       <div className="result-export">
         {exportPercent === null ? !saving && (
           <>
-            <button type="button" className="button button-outline"
+            <button type="button" className="button button-outline result-download"
               onClick={downloadVideo}>下載槳影影片</button>
             {ticket && (
               <>
