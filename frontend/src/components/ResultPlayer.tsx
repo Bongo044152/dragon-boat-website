@@ -9,7 +9,20 @@ import { openCloud, paddleCsv, ticket, type CloudWindow } from './cloud';
 type Frame = [number] | [number, number, number, number, number];
 export type PaddleResult = { width: number; height: number; frames: Frame[] };
 
-export function ResultPlayer({ file, result, feedback }: { file: File; result: PaddleResult; feedback?: ReactNode }) {
+type Props = {
+  file: File;
+  result: PaddleResult;
+  feedback?: ReactNode;
+  videoSaved: boolean;
+  onVideoSaved: () => void;
+  pendingPick: (() => void) | null;
+  onDismissReminder: () => void;
+  skipSaveReminder: boolean;
+  onSkipSaveReminder: (value: boolean) => void;
+};
+
+export function ResultPlayer({ file, result, feedback, videoSaved, onVideoSaved, pendingPick, onDismissReminder,
+  skipSaveReminder, onSkipSaveReminder }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const angleOverlay = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -24,6 +37,9 @@ export function ResultPlayer({ file, result, feedback }: { file: File; result: P
   const exporter = useRef<Worker | null>(null);
   const [exportPercent, setExportPercent] = useState<number | null>(null);
   const [exportError, setExportError] = useState(false);
+  const reminder = useRef<HTMLDialogElement>(null);
+  const reminderTitle = useId();
+  const reminderDetails = useId();
   const framesId = useId();
   const frameStepper = useRef<HTMLDivElement>(null);
   const wheelStrip = useRef<HTMLDivElement>(null);
@@ -41,6 +57,12 @@ export function ResultPlayer({ file, result, feedback }: { file: File; result: P
   const [cloudNote, setCloudNote] = useState('');
 
   useEffect(() => () => { exporter.current?.terminate(); cloud.current?.close(); }, []);
+  const showReminder = pendingPick !== null;
+  useEffect(() => {
+    const dialog = reminder.current;
+    if (showReminder && dialog && !dialog.open) dialog.showModal();
+    return () => { if (dialog?.open) dialog.close(); };
+  }, [showReminder]);
 
   const baseName = file.name.replace(/\.mp4$/i, '');
   const videoName = `${baseName}_槳影.mp4`;
@@ -61,6 +83,7 @@ export function ResultPlayer({ file, result, feedback }: { file: File; result: P
   }
 
   function exportVideo(done: (video: Blob) => void, failed?: () => void) {
+    if (exporter.current) return;
     const worker = new Worker(new URL('./exportWorker.ts', import.meta.url), { type: 'module' });
     exporter.current = worker;
     setExportError(false);
@@ -84,6 +107,13 @@ export function ResultPlayer({ file, result, feedback }: { file: File; result: P
     worker.postMessage({ file, result, frames });
   }
 
+  function downloadVideo() {
+    exportVideo(video => {
+      saveLocal(video, videoName);
+      onVideoSaved();
+    });
+  }
+
   function endCloudSave(note = '') {
     cloud.current?.close();
     cloud.current = null;
@@ -104,6 +134,7 @@ export function ResultPlayer({ file, result, feedback }: { file: File; result: P
         ready = true;
         send();
       } else if (message.type === 'dc:saved') {
+        if (name === videoName) onVideoSaved();
         endCloudSave(`已存到雲端：${String(message.folder)}`);
       }
     }, () => endCloudSave());
@@ -450,7 +481,7 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
         {exportPercent === null ? !saving && (
           <>
             <button type="button" className="button button-outline"
-              onClick={() => exportVideo((video) => saveLocal(video, videoName))}>下載槳影影片</button>
+              onClick={downloadVideo}>下載槳影影片</button>
             {ticket && (
               <>
                 <button type="button" className="button button-outline"
@@ -480,6 +511,26 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
       </div>
       {feedback}
       </aside>
+      <dialog ref={reminder} className="save-reminder" aria-labelledby={reminderTitle} aria-describedby={reminderDetails}
+        onCancel={event => { event.preventDefault(); onDismissReminder(); }}>
+        <h2 id={reminderTitle}>{videoSaved ? '影片已交給瀏覽器下載' : '要先下載這次的分析影片嗎？'}</h2>
+        <p id={reminderDetails}>{videoSaved ? '可以留在這裡查看結果，或繼續更換影片。' : '更換影片後，這次的分析結果將無法再開啟。'}</p>
+        {!videoSaved && <label className="save-reminder-option">
+          <input type="checkbox" checked={skipSaveReminder} onChange={event => onSkipSaveReminder(event.currentTarget.checked)} />
+          本次造訪不再提醒
+        </label>}
+        {exportPercent !== null && <p role="status">正在匯出影片… {exportPercent}%</p>}
+        {exportError && !videoSaved && <p className="error" role="alert">匯出失敗。你可以重試或留在這裡查看結果。</p>}
+        <div className="save-reminder-actions">
+          <button type="button" className="button button-outline" autoFocus onClick={onDismissReminder}>留在此頁</button>
+          <button type="button" className={`button ${videoSaved ? 'button-primary' : 'button-outline'}`}
+            onClick={() => { reminder.current?.close(); onDismissReminder(); pendingPick?.(); }}>
+            {videoSaved ? '繼續更換' : '捨棄並更換'}
+          </button>
+          {!videoSaved && <button type="button" className="button button-primary"
+            disabled={exportPercent !== null || saving} onClick={downloadVideo}>下載槳影影片</button>}
+        </div>
+      </dialog>
     </section>
   );
 }

@@ -145,6 +145,11 @@ h2 { margin: 0; font-size: 1.25rem; }
 .phase-axis span { white-space: nowrap; }
 .phase-current { margin-top: 8px; }
 .phase-empty { margin: 10px 0 0; }
+.save-reminder { width: min(100% - 32px, 460px); max-height: calc(100% - 32px); padding: 20px; border: 1px solid var(--border); border-radius: 14px; color: inherit; background: var(--surface); box-shadow: 0 20px 60px #0006; }
+.save-reminder::backdrop { background: #07111bd9; }
+.save-reminder p { margin: 10px 0; line-height: 1.5; }
+.save-reminder-option { display: flex; gap: 8px; align-items: center; color: var(--muted); }
+.save-reminder-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .feedback-actions { display: grid; gap: 8px; margin-top: 12px; }
 
 .angle-overlay { position: absolute; top: 10px; left: 12px; padding: 6px 10px; border-radius: 6px; pointer-events: none; background: #061323cc; color: white; white-space: pre-line; font-variant-numeric: tabular-nums; font-weight: 600; }

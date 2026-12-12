@@ -9,10 +9,11 @@ type VideoPickerProps = {
   processingLabel?: string;
   children?: ReactNode;
   extraAction?: ReactNode;
+  onRequestPick?: (pick: () => void) => void;
   onSelect: (file: File | null) => void;
 };
 
-export function VideoPicker({ file, uploadedName, confirmed, disabled, processingLabel, children, extraAction, onSelect }: VideoPickerProps) {
+export function VideoPicker({ file, uploadedName, confirmed, disabled, processingLabel, children, extraAction, onRequestPick, onSelect }: VideoPickerProps) {
   const input = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const [dragging, setDragging] = useState(false);
@@ -48,7 +49,12 @@ export function VideoPicker({ file, uploadedName, confirmed, disabled, processin
   );
 
   const chooseButton = (
-    <button type="button" disabled={disabled} className={`button ${confirmed ? 'button-outline' : 'button-primary'}`} aria-describedby={messageId} onClick={() => input.current?.click()}>
+    <button type="button" disabled={disabled} className={`button ${confirmed ? 'button-outline' : 'button-primary'}`} aria-describedby={messageId}
+      onClick={() => {
+        const pick = () => input.current?.click();
+        if (onRequestPick) onRequestPick(pick);
+        else pick();
+      }}>
       {confirmed && !file ? '上傳其他影片' : file ? '更換影片' : '選擇影片'}
     </button>
   );

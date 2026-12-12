@@ -50,6 +50,9 @@ export function DemoPage() {
   const compressor = useRef<Worker | null>(null);
   const [job, setJob] = useState<Job | null>(null);
   const [result, setResult] = useState<PaddleResult | null>(null);
+  const [videoSaved, setVideoSaved] = useState(false);
+  const [skipSaveReminder, setSkipSaveReminder] = useState(false);
+  const [pendingPick, setPendingPick] = useState<(() => void) | null>(null);
   const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const [analysis, setAnalysis] = useState<Pick<StatusUpdate, 'ahead' | 'phase' | 'progress'> | null>(null);
   const [error, setError] = useState('');
@@ -62,6 +65,22 @@ export function DemoPage() {
   const active = job?.status === 'queued' || job?.status === 'processing';
   const details = checked?.file === file ? checked.details : null;
   const canUpload = !!details && !details.needsConversion;
+  const shouldWarn = hasResult && !videoSaved && !skipSaveReminder;
+
+  useEffect(() => {
+    if (!shouldWarn) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [shouldWarn]);
+
+  function requestPick(pick: () => void) {
+    if (shouldWarn) setPendingPick(() => pick);
+    else pick();
+  }
 
   useEffect(() => {
     if (!file) return;
@@ -150,6 +169,8 @@ export function DemoPage() {
     }
     setJob(null);
     setResult(null);
+    setVideoSaved(false);
+    setPendingPick(null);
     setAnalysis(null);
     setStatusError('');
     setError('');
@@ -255,15 +276,19 @@ export function DemoPage() {
           <h2 id="input-heading">影片分析</h2>
           {error && <p className="error" role="alert">{error}</p>}
           <VideoPicker file={file} confirmed={!!job} disabled={uploading || compression !== null}
+            onRequestPick={requestPick}
             extraAction={ticket && <button type="button" className="button button-outline"
-              disabled={uploading || active || compression !== null} onClick={pickFromCloud}>從雲端選</button>}
+              disabled={uploading || active || compression !== null} onClick={() => requestPick(pickFromCloud)}>從雲端選</button>}
             processingLabel={uploading ? '上傳中' : compression !== null ? '本機轉檔中' : undefined} onSelect={(next) => {
             clearJob();
             setChecked(null);
             setInspectionError('');
             setFile(next);
           }}>
-            {result && file ? <ResultPlayer file={file} result={result} feedback={job && <ResultFeedback id={job.id} token={job.token} file={file} />} /> : active && (
+            {result && file ? <ResultPlayer file={file} result={result} videoSaved={videoSaved}
+              onVideoSaved={() => setVideoSaved(true)} pendingPick={pendingPick} onDismissReminder={() => setPendingPick(null)}
+              skipSaveReminder={skipSaveReminder} onSkipSaveReminder={setSkipSaveReminder}
+              feedback={job && <ResultFeedback id={job.id} token={job.token} file={file} />} /> : active && (
               <div className="job-status" role="status">
                 <strong className="job-status-title">{analysisLabel}</strong>
                 {progress ? (
