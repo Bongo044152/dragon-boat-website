@@ -43,7 +43,7 @@ push `main` → CI 通過後建 model image 推到 GHCR（tag = commit SHA）→
 
 ```json
 {"ok": true, "checks": {"database": true, "model": true, "worker": true},
- "online": true, "api_version": "1.2", "commit": "<git SHA>"}
+ "online": true, "api_version": "1.3", "commit": "<git SHA>"}
 ```
 
 - 有檢查沒通過回 503。下架不算不健康。
@@ -59,6 +59,22 @@ curl -s http://127.0.0.1:18101/admin/openapi.json | python3 -c 'import json,sys;
 ```
 
 公開 API 同樣的指令，路徑換成 `/admin/public-openapi.json`，輸出到 `deploy/public-api.json`。版本在 `backend/app/schemas.py` 的 `VERSION`。
+
+### 推送通知
+
+用管理 API 設定，不用改 env 或重啟。設定存在 volume 的 `notify.json`。
+
+```bash
+curl -X PUT http://127.0.0.1:18101/admin/notify -H 'Content-Type: application/json' -d '{
+  "webhook": "https://discord.com/api/webhooks/...",
+  "rules": [
+    {"name": "讚且有評論", "event": "feedback", "vote": "up", "has_comment": true},
+    {"name": "倒讚且有影片", "event": "feedback", "vote": "down", "has_video": true}
+  ]}'
+curl -X POST http://127.0.0.1:18101/admin/notify/test
+```
+
+規則欄位見 [admin-api.json](admin-api.json) 的 `Rule`。指令裡的網址會留在 shell 歷史。回饋理由是訪客自由輸入的文字，會原樣送到 Discord（已關閉 `@` 提及）。
 
 下架期間 `update.sh` 不做任何事。舊資料庫啟動時會自動補上 `feedback.video` 欄；加欄位之前捐贈的影片沒有對應關係，不會出現在回饋列表。
 

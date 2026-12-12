@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import admin, pages, schemas, store
+from . import admin, notify, pages, schemas, store
 from .jobs import (INTERRUPTIONS, Jobs, client_address, log_timing, receive_video, reject_cross_site,
                    validate_upload)
 
@@ -172,6 +172,7 @@ async def feedback(job_id: str, data: Feedback, request: Request):
             job.feedback_id = db.execute(
                 "INSERT INTO feedback(vote, tags, reason) VALUES (?, ?, ?)",
                 (data.vote, json.dumps(tags, ensure_ascii=False), data.reason.strip())).lastrowid
+        notify.feedback(job.feedback_id, job.notified)
 
 
 @app.post("/api/jobs/{job_id}/donation", status_code=204, response_class=Response,
@@ -206,6 +207,7 @@ async def donate(job_id: str, request: Request):
             video.unlink()
             raise HTTPException(409, "這筆反饋已移除，影片未保留。")
         job.donation = "saved"
+        notify.feedback(job.feedback_id, job.notified)
     finally:
         temporary.unlink(missing_ok=True)
         request.app.state.donation_uploading = False

@@ -179,6 +179,12 @@
 - 本機確認公開 port 不提供規格、下架期間管理 API 照常回應、上傳正常。
 - 與本次提交一起部署到 `server`，以 `/admin/health` 的 `commit` 確認版本。
 
+### 2026-12-13｜Discord 推送規則（Claude Code 協助 Bongo）
+
+- 管理 API 新增 `/admin/notify`（`backend/app/notify.py`），版本 `1.3`。規則可組合讚踩、有無評論、有無影片、標籤，另有分析失敗與上下架事件。
+- 本機以假的接收端驗證規則比對與發送，沒有打過真的 Discord。
+- 與本次提交一起部署到 `server`。部署後尚未設定 webhook。
+
 ### 交接範本
 
 - 日期、負責人與任務：

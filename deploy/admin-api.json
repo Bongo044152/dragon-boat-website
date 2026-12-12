@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "dragon-boat admin API",
-    "description": "龍舟划槳網站的管理 API。\n\n- 操作前先打 `GET /admin/health`：`api_version` 的主版號不是你支援的就不要操作。\n- 位址是主機的 `http://127.0.0.1:18101`，沒有驗證。只能從主機本機（或 SSH tunnel）呼叫，不要經反向代理公開。\n- 回饋和影片是同一筆紀錄：影片只能透過回饋取得，刪除時一起刪。`video` 是 `null` 代表沒有捐贈影片。\n- 要把資料搬走：讀 `/admin/feedback`，下載各筆影片，確認存好後再 `DELETE` 那一筆。\n- 這組 API 不受下架影響，下架期間照常可用。\n- 網站前端用的公開 API 規格在 `GET /admin/public-openapi.json`。\n- 下架（`PUT /admin/online` 送 `false`）期間公開網站回 503、進行中的分析全部中止、自動更新停止；恢復上架時一起恢復。重啟後維持原本的上下架狀態。\n- `/admin/logs` 只有網站程式自己的 log；模型行程印出的錯誤要在主機看 `docker logs`。\n- 網站整個掛掉時這組 API 也不會回應，只能用主機的 `docker logs`、`docker restart`。\n- 帶 `Sec-Fetch-Site: cross-site` 的請求回 403。\n",
-    "version": "1.2"
+    "description": "龍舟划槳網站的管理 API。\n\n- 操作前先打 `GET /admin/health`：`api_version` 的主版號不是你支援的就不要操作。\n- 位址是主機的 `http://127.0.0.1:18101`，沒有驗證。只能從主機本機（或 SSH tunnel）呼叫，不要經反向代理公開。\n- 回饋和影片是同一筆紀錄：影片只能透過回饋取得，刪除時一起刪。`video` 是 `null` 代表沒有捐贈影片。\n- 要把資料搬走：讀 `/admin/feedback`，下載各筆影片，確認存好後再 `DELETE` 那一筆。\n- 這組 API 不受下架影響，下架期間照常可用。\n- 網站前端用的公開 API 規格在 `GET /admin/public-openapi.json`。\n- 推送通知：`PUT /admin/notify` 設定 Discord webhook 和規則。一條規則的條件要全部成立，任一條成立就發；要表達「或」就寫多條。送出回饋和收到影片時各比對一次（影片比回饋晚到），同一條規則對同一筆回饋只發一次。預設規則只有「倒讚」，沒設 webhook 就不發。\n- 下架（`PUT /admin/online` 送 `false`）期間公開網站回 503、進行中的分析全部中止、自動更新停止；恢復上架時一起恢復。重啟後維持原本的上下架狀態。\n- `/admin/logs` 只有網站程式自己的 log；模型行程印出的錯誤要在主機看 `docker logs`。\n- 網站整個掛掉時這組 API 也不會回應，只能用主機的 `docker logs`、`docker restart`。\n- 帶 `Sec-Fetch-Site: cross-site` 的請求回 403。\n",
+    "version": "1.3"
   },
   "paths": {
     "/admin/health": {
@@ -374,6 +374,81 @@
         }
       }
     },
+    "/admin/notify": {
+      "get": {
+        "summary": "通知設定",
+        "operationId": "get_notify",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotifyConfig"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "修改 webhook 或規則",
+        "operationId": "put_notify",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotifyUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotifyConfig"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/notify/test": {
+      "post": {
+        "summary": "發一則測試訊息",
+        "operationId": "test_notify",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotifyTest"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "還沒設定 webhook"
+          }
+        }
+      }
+    },
     "/admin/restart": {
       "post": {
         "summary": "重啟網站，進行中的分析會中斷",
@@ -675,6 +750,126 @@
         ],
         "title": "Job"
       },
+      "NotifyConfig": {
+        "properties": {
+          "webhook": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Webhook",
+            "description": "只顯示末四碼；null 代表沒設定"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/Rule"
+            },
+            "type": "array",
+            "title": "Rules"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotifyError"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "最近一次發送失敗的原因；之後成功或重啟就清掉"
+          }
+        },
+        "type": "object",
+        "required": [
+          "webhook",
+          "rules",
+          "last_error"
+        ],
+        "title": "NotifyConfig"
+      },
+      "NotifyError": {
+        "properties": {
+          "at": {
+            "type": "string",
+            "title": "At",
+            "description": "ISO 8601，UTC"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "at",
+          "detail"
+        ],
+        "title": "NotifyError"
+      },
+      "NotifyTest": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok",
+          "error"
+        ],
+        "title": "NotifyTest"
+      },
+      "NotifyUpdate": {
+        "properties": {
+          "webhook": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Webhook",
+            "description": "送 null 代表移除；不送代表不改"
+          },
+          "rules": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Rule"
+                },
+                "type": "array",
+                "maxItems": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rules",
+            "description": "整份取代；不送代表不改"
+          }
+        },
+        "type": "object",
+        "title": "NotifyUpdate"
+      },
       "Online": {
         "properties": {
           "online": {
@@ -687,6 +882,93 @@
           "online"
         ],
         "title": "Online"
+      },
+      "Rule": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "event": {
+            "type": "string",
+            "enum": [
+              "feedback",
+              "analysis_failed",
+              "site_online_changed"
+            ],
+            "title": "Event"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "vote": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "up",
+                  "down"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vote",
+            "description": "只用於 feedback"
+          },
+          "has_comment": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Comment",
+            "description": "只用於 feedback；理由欄有沒有寫，只選標籤不算"
+          },
+          "has_video": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Video",
+            "description": "只用於 feedback；比對當下有沒有影片"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags",
+            "description": "只用於 feedback；中任一個就算"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "event"
+        ],
+        "title": "Rule",
+        "description": "一條規則裡的條件要全部成立；條件是 null 代表不限。"
       },
       "State": {
         "properties": {

@@ -14,12 +14,12 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
-from . import schemas, store
+from . import notify, schemas, store
 from .jobs import ACTIVE_STATUSES, reject_cross_site
 
 STARTED = monotonic()
 # 不相容的變更（刪路徑、改欄位或語意）進主版號；只新增進次版號
-API_VERSION = "1.2"
+API_VERSION = "1.3"
 
 DESCRIPTION = """龍舟划槳網站的管理 API。
 
@@ -29,6 +29,7 @@ DESCRIPTION = """龍舟划槳網站的管理 API。
 - 要把資料搬走：讀 `/admin/feedback`，下載各筆影片，確認存好後再 `DELETE` 那一筆。
 - 這組 API 不受下架影響，下架期間照常可用。
 - 網站前端用的公開 API 規格在 `GET /admin/public-openapi.json`。
+- 推送通知：`PUT /admin/notify` 設定 Discord webhook 和規則。一條規則的條件要全部成立，任一條成立就發；要表達「或」就寫多條。送出回饋和收到影片時各比對一次（影片比回饋晚到），同一條規則對同一筆回饋只發一次。預設規則只有「倒讚」，沒設 webhook 就不發。
 - 下架（`PUT /admin/online` 送 `false`）期間公開網站回 503、進行中的分析全部中止、自動更新停止；恢復上架時一起恢復。重啟後維持原本的上下架狀態。
 - `/admin/logs` 只有網站程式自己的 log；模型行程印出的錯誤要在主機看 `docker logs`。
 - 網站整個掛掉時這組 API 也不會回應，只能用主機的 `docker logs`、`docker restart`。
@@ -270,12 +271,71 @@ class Online(BaseModel):
 @app.put("/admin/online", response_model=State, summary="下架或恢復上架（連同自動更新）")
 async def set_online(data: Online, request: Request):
     state = store.load_state()
+    changed = state["online"] != data.online
     state["online"] = data.online
     store.save_state(state)
+    if changed:
+        notify.event("site_online_changed", "網站已恢復上架" if data.online else "網站已下架")
     if not data.online:
         jobs = request.app.state.jobs
         jobs.interrupt(list(jobs.items.values()), "offline")
     return state
+
+
+class NotifyError(BaseModel):
+    at: str = Field(description="ISO 8601，UTC")
+    detail: str
+
+
+class NotifyConfig(BaseModel):
+    webhook: str | None = Field(description="只顯示末四碼；null 代表沒設定")
+    rules: list[notify.Rule]
+    last_error: NotifyError | None = Field(description="最近一次發送失敗的原因；之後成功或重啟就清掉")
+
+
+class NotifyUpdate(BaseModel):
+    webhook: str | None = Field(None, max_length=300, description="送 null 代表移除；不送代表不改")
+    rules: list[notify.Rule] | None = Field(None, max_length=20, description="整份取代；不送代表不改")
+
+
+class NotifyTest(BaseModel):
+    ok: bool
+    error: str | None
+
+
+def notify_config():
+    webhook, rules = notify.load()
+    return {"webhook": f"…{webhook[-4:]}" if webhook else None, "rules": rules, "last_error": notify.last_error}
+
+
+@app.get("/admin/notify", response_model=NotifyConfig, summary="通知設定")
+def get_notify():
+    return notify_config()
+
+
+@app.put("/admin/notify", response_model=NotifyConfig, summary="修改 webhook 或規則")
+async def put_notify(data: NotifyUpdate):
+    webhook, rules = notify.load()
+    if "webhook" in data.model_fields_set:
+        # 只收 Discord：這組 API 沒有驗證，不能讓它對任意網址發請求
+        if data.webhook is not None and not data.webhook.startswith(notify.WEBHOOK_PREFIX):
+            raise HTTPException(422, f"webhook 必須以 {notify.WEBHOOK_PREFIX} 開頭。")
+        webhook = data.webhook
+        notify.last_error = None
+    if data.rules is not None:
+        rules = data.rules
+    notify.save(webhook, rules)
+    return notify_config()
+
+
+@app.post("/admin/notify/test", response_model=NotifyTest, summary="發一則測試訊息",
+          responses={409: {"description": "還沒設定 webhook"}})
+def test_notify():
+    webhook, _ = notify.load()
+    if not webhook:
+        raise HTTPException(409, "還沒設定 webhook。")
+    error = notify.post(webhook, "龍舟 Demo｜測試通知")
+    return {"ok": error is None, "error": error}
 
 
 @app.post("/admin/restart", status_code=202, response_class=Response, summary="重啟網站，進行中的分析會中斷")

@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from time import monotonic
 
-from . import store
+from . import notify, store
 from .jobs import RESULT_SECONDS, log_timing
 
 
@@ -125,3 +125,5 @@ async def run_job(jobs, job):
     with store.database() as db:
         db.execute("INSERT INTO analysis(status, duration_s, frames) VALUES (?, ?, ?)",
                    (outcome, round(monotonic() - job.started_at, 1), job.total_frames))
+    if outcome == "failed":
+        notify.event("analysis_failed", f"分析失敗｜耗時 {monotonic() - job.started_at:.0f} 秒｜{job.total_frames} 幀")

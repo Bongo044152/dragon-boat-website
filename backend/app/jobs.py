@@ -58,6 +58,7 @@ class Job:
     run: asyncio.Task | None = None
     feedback_id: int | None = None
     donation: str = ""
+    notified: set = field(default_factory=set)
 
 
 class Jobs:
