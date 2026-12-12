@@ -43,6 +43,23 @@ h2 { margin: 0; font-size: 1.25rem; }
 .button-outline { color: var(--accent); background: transparent; border-color: var(--border); }
 .button-outline:hover { background: #26394a; }
 .button:disabled { color: var(--muted); background: #28394a; cursor: not-allowed; }
+:is(.button:enabled, .phase-help summary, .waterline-handle:enabled > span) {
+  box-shadow: 0 2px 3px #0005;
+}
+:is(.button:enabled, .phase-help summary, .phase-track button:enabled):active,
+.waterline-handle:enabled:active > span {
+  box-shadow: inset 0 1px 3px #0008, inset 0 0 0 1px #ffffff20;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.button:enabled, .phase-help summary, .waterline-handle:enabled > span) {
+    transition: translate 140ms cubic-bezier(.2,.8,.25,1.35), box-shadow 140ms ease;
+  }
+  :is(.button:enabled, .phase-help summary):active,
+  .waterline-handle:enabled:active > span {
+    translate: 0 1px;
+    transition-duration: 70ms;
+  }
+}
 .filename { overflow-wrap: anywhere; }
 .error { margin: 6px 0 0; overflow-wrap: anywhere; color: #ffb5bb; font-size: 0.9rem; }
 
