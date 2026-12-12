@@ -1,79 +1,322 @@
-import { useState } from 'react';
-import { createPortal } from 'react-dom';
-import { ResultFeedback } from './ResultFeedback';
+import type { ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { PhaseTimeline } from './PhaseTimeline';
+import { estimatePaddleTip, paddlePhases, paddleAngle } from './paddlePhases';
+import { drawTrail } from './drawTrail';
+import type { ExportMessage } from './exportWorker';
 
-type Props = {
-  src: string;
-  jobId: string;
-  controlsTarget: HTMLDivElement | null;
-  trailFrames: number | null;
-  canRedraw: boolean;
-  redrawStatus?: 'queued' | 'processing' | 'failed' | null;
-  statusError: string;
-  onRedraw: (scale: number) => Promise<void>;
-};
+type Frame = [number] | [number, number, number, number, number];
+export type PaddleResult = { width: number; height: number; frames: Frame[] };
 
-export function ResultPlayer({ src, jobId, controlsTarget, trailFrames, canRedraw, redrawStatus, statusError, onRedraw }: Props) {
+export function ResultPlayer({ file, result, feedback }: { file: File; result: PaddleResult; feedback?: ReactNode }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const angleOverlay = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const waterlineArea = useRef<HTMLDivElement>(null);
+  const lineDrag = useRef<{ y: number; height: number } | null>(null);
   const [line, setLine] = useState(50);
   const [lineVisible, setLineVisible] = useState(false);
-  const [scale, setScale] = useState(trailFrames ?? 25);
-  const [submitting, setSubmitting] = useState(false);
-  const [redrawError, setRedrawError] = useState('');
-  const pending = submitting || redrawStatus === 'queued' || redrawStatus === 'processing';
+  const [frames, setFrames] = useState(25);
+  const [draftFrames, setDraftFrames] = useState('25');
+  const [error, setError] = useState(false);
+  const stage = useRef<HTMLDivElement>(null);
+  const exporter = useRef<Worker | null>(null);
+  const [exportPercent, setExportPercent] = useState<number | null>(null);
+  const [exportError, setExportError] = useState(false);
+  const framesId = useId();
+  const [playing, setPlaying] = useState(false);
+  const [time, setTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [blade, setBlade] = useState(30);
+  const phases = useMemo(() => lineVisible ? paddlePhases(result, line, blade) : null, [result, line, lineVisible, blade]);
+
+  useEffect(() => () => exporter.current?.terminate(), []);
+
+  function stopExport() {
+    exporter.current?.terminate();
+    exporter.current = null;
+    setExportPercent(null);
+  }
+
+  function download() {
+    const worker = new Worker(new URL('./exportWorker.ts', import.meta.url), { type: 'module' });
+    exporter.current = worker;
+    setExportError(false);
+    setExportPercent(0);
+    const fail = () => {
+      stopExport();
+      setExportError(true);
+    };
+    worker.onerror = fail;
+    worker.onmessage = ({ data }: MessageEvent<ExportMessage>) => {
+      if ('percent' in data) {
+        setExportPercent(data.percent);
+      } else if ('video' in data) {
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(data.video);
+        link.download = `${file.name.replace(/\.mp4$/i, '')}_槳影.mp4`;
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+        stopExport();
+      } else {
+        fail();
+      }
+    };
+    worker.postMessage({ file, result, frames });
+  }
+
+  function updateFrames(value: number) {
+    const next = Math.max(1, Math.min(75, Math.round(value)));
+    setFrames(next);
+    setDraftFrames(String(next));
+  }
+
+  useEffect(() => {
+    const player = video.current;
+    if (!player) return;
+    const url = URL.createObjectURL(file);
+    player.src = url;
+    return () => {
+      player.removeAttribute('src');
+      player.load();
+      URL.revokeObjectURL(url);
+    };
+  }, [file]);
+
+  useEffect(() => {
+    const player = video.current;
+    const layer = canvas.current;
+    const ctx = layer?.getContext('2d');
+    if (!player || !layer || !ctx) return;
+    let callback = 0;
+
+    const draw = (time: number) => {
+      const size = layer.getBoundingClientRect();
+      if (!size.width || !size.height || !player.videoWidth || !player.videoHeight) return;
+      const ratio = Math.min(window.devicePixelRatio, 2);
+      const width = Math.round(size.width * ratio);
+      const height = Math.round(size.height * ratio);
+      if (layer.width !== width || layer.height !== height) {
+        layer.width = width;
+        layer.height = height;
+      }
+      ctx.clearRect(0, 0, width, height);
+      const fit = Math.min(width / player.videoWidth, height / player.videoHeight);
+      const displayedWidth = player.videoWidth * fit;
+      const displayedHeight = player.videoHeight * fit;
+      const reference = waterlineArea.current;
+      if (reference) {
+        reference.style.insetInline = `${(width - displayedWidth) / width * 50}%`;
+        reference.style.insetBlock = `${(height - displayedHeight) / height * 50}%`;
+      }
+      const x = (point: number) => (width - displayedWidth) / 2 + point * displayedWidth / result.width;
+      const y = (point: number) => (height - displayedHeight) / 2 + point * displayedHeight / result.height;
+      const row = drawTrail(ctx, result, time, frames, x, y, ratio);
+      const overlay = angleOverlay.current;
+      if (!overlay) return;
+      if (!row || (row[1] === row[3] && row[2] === row[4])) {
+        overlay.textContent = '目前未追蹤到槳';
+        return;
+      }
+      const angle = paddleAngle(row[3] - row[1], row[4] - row[2]);
+      let label = `槳角 ${angle.toFixed(1)}°`;
+      if (phases) {
+        const root = row[4];
+        const tip = estimatePaddleTip(row, blade);
+        const level = result.height * line / 100;
+        const state = Math.min(root, tip.y) > level ? '完全沒入'
+          : Math.max(root, tip.y) < level ? '完全離水' : '部分沒入';
+        label += ` · ${state}`;
+        ctx.strokeStyle = '#fff02d';
+        ctx.beginPath();
+        ctx.moveTo(x(row[3]), y(root));
+        ctx.lineTo(x(tip.x), y(tip.y));
+        ctx.stroke();
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, y(level), width, height - y(level));
+        ctx.clip();
+        ctx.strokeStyle = '#36e0db';
+        ctx.lineWidth = 5 * ratio;
+        ctx.lineCap = 'butt';
+        ctx.beginPath();
+        ctx.moveTo(x(row[1]), y(row[2]));
+        ctx.lineTo(x(tip.x), y(tip.y));
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.fillStyle = '#8fffe1';
+        ctx.beginPath();
+        ctx.arc(x(tip.x), y(tip.y), 5 * ratio, 0, Math.PI * 2);
+        ctx.fill();
+
+        let index = phases.events.length - 1;
+        while (index >= 0 && phases.events[index].time > time + 0.0001) index--;
+        const recent = phases.events[index];
+        if (recent && time - recent.time < 0.7) {
+          label += `
+${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
+        }
+      }
+      overlay.textContent = label;
+    };
+
+    const redraw = () => draw(player.currentTime);
+    const usesVideoFrames = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
+    const onFrame: VideoFrameRequestCallback = (_now, metadata) => {
+      draw(metadata.mediaTime);
+      callback = player.requestVideoFrameCallback(onFrame);
+    };
+    if (usesVideoFrames) callback = player.requestVideoFrameCallback(onFrame);
+    else player.addEventListener('timeupdate', redraw);
+    const observer = new ResizeObserver(redraw);
+    observer.observe(layer);
+    player.addEventListener('loadeddata', redraw);
+    player.addEventListener('seeked', redraw);
+    redraw();
+    return () => {
+      if (usesVideoFrames) player.cancelVideoFrameCallback(callback);
+      else player.removeEventListener('timeupdate', redraw);
+      observer.disconnect();
+      player.removeEventListener('loadeddata', redraw);
+      player.removeEventListener('seeked', redraw);
+    };
+  }, [frames, result, phases, line, blade]);
+
+  const events = phases?.events ?? [];
+  let entryIndex = -1;
+  for (let index = 0; index < events.length && events[index].time <= time + 0.0001; index++) {
+    if (events[index].type === 'entry') entryIndex = index;
+  }
+  const entry = events[entryIndex];
+  const next = events[entryIndex + 1];
+  const exit = entry && next?.type === 'exit' && next.time <= time + 0.0001 && next.start?.time === entry.time ? next : undefined;
+  const recovery = entry?.start?.type === 'exit' ? entry.time - entry.start.time : undefined;
 
   return (
-    <div className="result-player">
-      {controlsTarget && createPortal(
-        <>
-          <section className="result-player-controls" aria-label="軌跡設定">
-            <h3>軌跡設定</h3>
-            {canRedraw && (
-              <form className="shadow-scale" onSubmit={async (event) => {
-                event.preventDefault();
-                if (pending || scale === trailFrames) return;
-                setSubmitting(true);
-                setRedrawError('');
-                try {
-                  await onRedraw(scale);
-                } catch (error) {
-                  setRedrawError(error instanceof Error ? error.message : '無法調整槳影。');
-                } finally {
-                  setSubmitting(false);
-                }
-              }}>
-                <label>槳影持續時間
-                  <input type="range" min="1" max="75" value={scale} disabled={pending} onChange={(event) => setScale(Number(event.currentTarget.value))} />
-                </label>
-                <span>{scale} 幀</span>
-                <button className="button button-outline" type="submit" disabled={pending || scale === trailFrames}>套用</button>
-                <span role="status">{redrawError || statusError || (pending ? '正在更新槳影…' : redrawStatus === 'failed' ? '更新失敗，仍顯示上次的結果。' : '')}</span>
-              </form>
-            )}
-            <label><input type="checkbox" checked={lineVisible} onChange={(event) => setLineVisible(event.currentTarget.checked)} /> 顯示入水水平參考線</label>
-            {lineVisible && (
-              <label className="line-position">水平線高度
-                <input type="range" min="0" max="100" value={100 - line} onChange={(event) => setLine(100 - Number(event.currentTarget.value))} />
-              </label>
-            )}
-          </section>
-          <ResultFeedback jobId={jobId} />
-        </>, controlsTarget,
-      )}
+    <section className="result-player" aria-label="分析結果">
+      {error && <p className="error" role="alert">瀏覽器無法播放這支原片，請改用可播放的 H.264 MP4。</p>}
+      <div className="result-media">
+      <div ref={stage} className="result-stage">
       <div className="result-video-frame">
-        <video className="video-preview" aria-label="船槳軌跡影片" controls playsInline preload="metadata" src={src} />
+        <video ref={video} className="video-preview" aria-label="船槳軌跡影片" playsInline preload="metadata" onError={() => setError(true)}
+          onClick={() => void (video.current?.paused ? video.current.play() : video.current?.pause())}
+          onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
+          onTimeUpdate={(event) => setTime(event.currentTarget.currentTime)}
+          onLoadedMetadata={(event) => {
+            setDuration(event.currentTarget.duration);
+            stage.current?.style.setProperty('--ar', `${event.currentTarget.videoWidth} / ${event.currentTarget.videoHeight}`);
+          }} />
+        <canvas ref={canvas} className="paddle-overlay" aria-hidden="true" />
+        <div className="angle-overlay" ref={angleOverlay} />
         {lineVisible && (
-          <div className="waterline" style={{ top: `${line}%` }} aria-hidden="true">
-            <span className="waterline-handle"
-              onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
-              onPointerMove={(event) => {
-                if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-                const frame = event.currentTarget.closest('.result-video-frame')?.getBoundingClientRect();
-                if (frame?.height) setLine(Math.round(Math.min(100, Math.max(0, (event.clientY - frame.top) / frame.height * 100))));
+          <div ref={waterlineArea} className="waterline-area">
+            <div className="waterline" style={{ top: `${line}%` }} aria-hidden="true" />
+            <button type="button" className="waterline-handle"
+              aria-label={`調整入水水平參考線，目前高度 ${Math.round(100 - line)}%`}
+              style={{ top: `clamp(22px, ${line}%, calc(100% - 60px))` }}
+              onPointerDown={(event) => {
+                lineDrag.current = { y: event.clientY, height: line };
+                event.currentTarget.setPointerCapture(event.pointerId);
               }}
-            >↕</span>
+              onPointerMove={(event) => {
+                const start = lineDrag.current;
+                if (!start || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                const box = waterlineArea.current?.getBoundingClientRect();
+                if (box?.height) setLine(Math.max(0, Math.min(100, start.height + (event.clientY - start.y) / box.height * 100)));
+              }}
+              onLostPointerCapture={() => { lineDrag.current = null; }}
+              onKeyDown={(event) => {
+                if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                event.preventDefault();
+                const direction = event.key === 'ArrowUp' ? -1 : 1;
+                setLine((current) => Math.max(0, Math.min(100, current + direction)));
+              }}
+            ><span aria-hidden="true">↕</span></button>
           </div>
         )}
       </div>
-    </div>
+      <div className="result-transport">
+        <button type="button" className="button button-outline" onClick={() => void (playing ? video.current?.pause() : video.current?.play())}>{playing ? '暫停' : '播放'}</button>
+        <input type="range" aria-label="播放位置" min={0} max={duration || 1} step="any" value={time}
+          onChange={(event) => { if (video.current) video.current.currentTime = event.currentTarget.valueAsNumber; }} />
+        <span>{time.toFixed(1)} / {duration.toFixed(1)} 秒</span>
+        {document.fullscreenEnabled && (
+          <button type="button" className="button button-outline"
+            onClick={() => void (document.fullscreenElement ? document.exitFullscreen() : stage.current?.requestFullscreen())}>全螢幕</button>
+        )}
+      </div>
+      </div>
+      {phases && <PhaseTimeline events={phases.events}
+        emptyMessage={phases.tipCrossed ? '槳尖曾穿越水平線，但未記錄到完整入水或出水。請確認藍點（槳根）與綠點（估算槳尖）的位置。'
+          : phases.interrupted ? '追蹤曾中斷，連續影格中未偵測到完整入水或出水。'
+          : '目前未偵測到完整入水或出水。請確認水平線與槳葉比例。'} duration={duration} time={time} onSeek={(position) => {
+        if (video.current) {
+          const target = result.frames.find(row => row[0] >= position)?.[0] ?? position;
+          video.current.currentTime = target;
+          setTime(target);
+        }
+      }} />}
+      </div>
+      <aside className="result-tools" aria-label="單槳數據與分析設定">
+        <section className="result-metrics">
+          <h3>本槳數據</h3>
+          {entry ? (
+            <dl>
+              <div><dt>入水角度</dt><dd>{entry.angle.toFixed(1)}°</dd></div>
+              <div><dt>出水角度</dt><dd>{exit ? exit.angle.toFixed(1) + '°' : '—'}</dd></div>
+              <div><dt>水中時間</dt><dd>{exit ? (exit.time - entry.time).toFixed(2) + ' 秒' : '—'}</dd></div>
+              <div><dt>回槳時間</dt><dd>{recovery === undefined ? '—' : recovery.toFixed(2) + ' 秒'}</dd></div>
+            </dl>
+          ) : <p>{lineVisible ? '移動播放位置或選取時間軸上的入水標記。' : '開啟入水水平參考線以查看單槳數據。'}</p>}
+        </section>
+        <section className="result-options">
+          <h3>分析設定</h3>
+      {lineVisible && <label className="blade-ratio">槳葉占全槳長度（綠點為估算槳尖）
+        <input type="range" min="1" max="99" value={blade} onChange={event => setBlade(event.currentTarget.valueAsNumber)} />
+        {blade}%
+      </label>}
+      <div className="result-player-controls">
+        <div className="trail-duration">
+          <label htmlFor={framesId}>槳影持續時間</label>
+          <div className="frame-stepper">
+            <input id={framesId} type="number" inputMode="numeric" min="1" max="75" step="1" value={draftFrames}
+              aria-describedby={`${framesId}-unit`}
+              onChange={(event) => {
+                const field = event.currentTarget;
+                setDraftFrames(field.value);
+                const value = field.valueAsNumber;
+                if (Number.isInteger(value) && value >= 1 && value <= 75) setFrames(value);
+              }}
+              onBlur={(event) => {
+                const value = event.currentTarget.valueAsNumber;
+                updateFrames(Number.isFinite(value) ? value : frames);
+              }}
+            />
+            <div className="frame-stepper-buttons">
+              <button type="button" aria-label="增加一幀" disabled={frames === 75} onClick={() => updateFrames(frames + 1)}>+</button>
+              <button type="button" aria-label="減少一幀" disabled={frames === 1} onClick={() => updateFrames(frames - 1)}>−</button>
+            </div>
+          </div>
+          <span id={`${framesId}-unit`}>幀</span>
+        </div>
+        <label className="waterline-toggle"><input type="checkbox" checked={lineVisible} onChange={(event) => setLineVisible(event.currentTarget.checked)} /> 顯示入水水平參考線</label>
+      </div>
+        </section>
+      <div className="result-export">
+        {exportPercent === null ? (
+          <button type="button" className="button button-outline" onClick={download}>下載槳影影片</button>
+        ) : (
+          <>
+            <progress aria-label="影片匯出進度" value={exportPercent} max={100} />
+            <span>匯出中 {exportPercent}%</span>
+            <button type="button" className="button button-outline" onClick={stopExport}>取消匯出</button>
+          </>
+        )}
+        {exportError && <p className="error" role="alert">匯出失敗，請改用新版 Chrome 或 Edge 再試一次。</p>}
+      </div>
+      {feedback}
+      </aside>
+    </section>
   );
 }

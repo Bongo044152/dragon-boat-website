@@ -1,62 +1,187 @@
 import asyncio
+import math
 import json
+import logging
 import os
+import secrets
 import shutil
 import subprocess
-import uuid
+import tempfile
+from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import unquote
+from time import monotonic
 
 from fastapi import HTTPException, Request
-from starlette.concurrency import run_in_threadpool
-
-from .accounts import DEFAULT_DB, database
-
+from starlette.requests import ClientDisconnect
 
 MAX_UPLOAD_BYTES = 512 * 1024 * 1024
-UPLOAD_LIMIT = asyncio.Semaphore(2)
-MAX_PENDING_JOBS = 8
+# 分析完成後結果保留的時間。排隊與分析中的任務不會過期。
+RESULT_SECONDS = 30 * 60
+MAX_ACTIVE = 4
+MAX_TRACKED = 16
+MAX_UPLOADS = 2
+logger = logging.getLogger("uvicorn.error")
 
 
-def job_folder(job_id):
-    return Path(os.getenv("DRAGON_UPLOAD_DIR", DEFAULT_DB.parent / "uploads")).resolve() / job_id
+def log_timing(job_id, stage, started):
+    logger.info("dragon_timing job=%s stage=%s elapsed_s=%.3f", job_id, stage, monotonic() - started)
 
 
-def initialize_jobs():
-    with database() as db:
-        db.execute("BEGIN IMMEDIATE")
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS jobs (
-                id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(username),
-                status TEXT NOT NULL, size_bytes INTEGER NOT NULL
-            )
-        """)
-        columns = {column[1] for column in db.execute("PRAGMA table_info(jobs)")}
-        if "trail_frames" not in columns:
-            db.execute("ALTER TABLE jobs ADD COLUMN trail_frames INTEGER")
-        if "redraw_frames" not in columns:
-            db.execute("ALTER TABLE jobs ADD COLUMN redraw_frames INTEGER")
-            if "redraw_status" in columns:
-                db.execute("UPDATE jobs SET redraw_status = NULL")
-        if "redraw_status" not in columns:
-            db.execute("ALTER TABLE jobs ADD COLUMN redraw_status TEXT")
-        if "filename" not in columns:
-            db.execute("ALTER TABLE jobs ADD COLUMN filename TEXT")
-        if "created_at" not in columns:
-            db.execute("ALTER TABLE jobs ADD COLUMN created_at TEXT")
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS job_feedback (
-                job_id TEXT PRIMARY KEY REFERENCES jobs(id),
-                vote TEXT NOT NULL, tags TEXT NOT NULL, reason TEXT NOT NULL,
-                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-            )
-        """)
+@dataclass
+class Job:
+    id: str
+    token: str
+    folder: Path
+    expires: float = math.inf
+    started_at: float = field(default_factory=monotonic)
+    queued_at: float = 0.0
+    status: str = "uploading"
+    phase: str = "preparing"
+    total_frames: int = 0
+    result: dict | None = None
+    run: asyncio.Task | None = None
+    feedback_saved: bool = False
+    donation: str = ""
+
+
+class Jobs:
+    def __init__(self):
+        self.executable = os.getenv("DRAGON_MODEL_EXECUTABLE")
+        self.root = Path("/tmp/dragon-inference")
+        # This directory belongs exclusively to the current container.
+        if self.root.exists():
+            shutil.rmtree(self.root)
+        self.root.mkdir(mode=0o700)
+        self.items: dict[str, Job] = {}
+        self.pending_cleanup: set[Path] = set()
+        self.uploads = 0
+
+    def create(self):
+        if not self.executable:
+            raise HTTPException(503, "目前尚未設定推論模型。")
+        active = sum(job.status in {"uploading", "queued", "processing", "cancelling"} for job in self.items.values())
+        if self.pending_cleanup or self.uploads >= MAX_UPLOADS or active >= MAX_ACTIVE:
+            raise HTTPException(503, "目前分析名額已滿，請稍後再試。")
+        if len(self.items) >= MAX_TRACKED:
+            self.discard(next(job for job in self.items.values() if job.status in {"succeeded", "failed"}))
+        folder = Path(tempfile.mkdtemp(dir=self.root))
+        job = Job(folder.name, secrets.token_urlsafe(32), folder)
+        self.items[job.id] = job
+        self.uploads += 1
+        return job
+
+    def get(self, job_id, request):
+        job = self.items.get(job_id)
+        auth = request.headers.get("authorization", "")
+        if not job or job.expires <= monotonic() or not secrets.compare_digest(
+            auth.encode(), f"Bearer {job.token}".encode()
+        ):
+            raise HTTPException(404, "這次分析已結束，請重新上傳。")
+        if job.status in {"succeeded", "failed"}:
+            job.expires = monotonic() + RESULT_SECONDS
+        return job
+
+    def discard(self, job):
+        if job.run and not job.run.done():
+            if job.status != "cancelling":
+                job.status = "cancelling"
+                job.run.cancel()
+            return
+        self.cleanup(job.folder)
+        self.items.pop(job.id, None)
+
+    def cleanup(self, folder):
+        try:
+            shutil.rmtree(folder)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            if folder not in self.pending_cleanup:
+                logger.error("Temporary analysis files could not be removed and will be retried.")
+            self.pending_cleanup.add(folder)
+            return False
+        self.pending_cleanup.discard(folder)
+        return True
+
+    async def watch(self):
+        while True:
+            for folder in list(self.pending_cleanup):
+                self.cleanup(folder)
+            now = monotonic()
+            for job in list(self.items.values()):
+                if job.expires <= now:
+                    self.discard(job)
+            if not any(job.run and not job.run.done() for job in self.items.values()):
+                job = next((item for item in self.items.values() if item.status == "queued"), None)
+                if job:
+                    from .worker import run_job
+
+                    job.status = "processing"
+                    job.run = asyncio.create_task(run_job(self, job))
+            await asyncio.sleep(0.5)
+
+    async def close(self, watcher):
+        watcher.cancel()
+        await asyncio.gather(watcher, return_exceptions=True)
+        running = [job.run for job in self.items.values() if job.run]
+        for job in list(self.items.values()):
+            self.discard(job)
+        await asyncio.gather(*running, return_exceptions=True)
+        self.cleanup(self.root)
+
+
+def reject_cross_site(request):
+    if request.headers.get("sec-fetch-site") == "cross-site":
+        raise HTTPException(403, "請從本站操作。")
+
+
+def validate_upload(request):
+    reject_cross_site(request)
+    if request.headers.get("content-type") != "video/mp4":
+        raise HTTPException(415, "請上傳一支 MP4 影片。")
+    length = request.headers.get("content-length")
+    if length is not None:
+        try:
+            size = int(length)
+        except ValueError as exc:
+            raise HTTPException(400, "無法判讀檔案大小。") from exc
+        if size > MAX_UPLOAD_BYTES:
+            raise HTTPException(413, "影片超過 512 MiB。")
+
+
+async def receive_video(request, path, capacity=MAX_UPLOAD_BYTES, timing_job=None):
+    started = monotonic()
+    size = 0
+    with path.open("xb") as output:
+        try:
+            async with asyncio.timeout(180):
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > MAX_UPLOAD_BYTES:
+                        raise HTTPException(413, "影片超過 512 MiB。")
+                    if size > capacity:
+                        raise HTTPException(507, "素材區剩餘容量不足。")
+                    if chunk:
+                        await asyncio.to_thread(output.write, chunk)
+        except TimeoutError as exc:
+            raise HTTPException(408, "上傳逾時，請再試一次。") from exc
+        except ClientDisconnect as exc:
+            raise HTTPException(499, "上傳連線已中斷。") from exc
+    if not size:
+        raise HTTPException(422, "影片是空檔案。")
+    if timing_job:
+        log_timing(timing_job, "upload", started)
+    started = monotonic()
+    await asyncio.to_thread(check_video, path)
+    if timing_job:
+        log_timing(timing_job, "validate", started)
+    return size
 
 
 def check_video(path: Path):
     try:
         metadata = subprocess.run([
-            "ffprobe", "-v", "error", "-protocol_whitelist", "file", "-f", "mov",
+            "ffprobe", "-v", "error", "-threads", "1", "-protocol_whitelist", "file", "-f", "mov",
             "-enable_drefs", "0", "-select_streams", "V:0", "-show_entries",
             "stream=width,height:format=duration", "-of", "json", str(path),
         ], capture_output=True, check=True, timeout=20)
@@ -70,7 +195,7 @@ def check_video(path: Path):
             raise ValueError("Missing duration")
         process = subprocess.run([
             "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-protocol_whitelist", "file",
-            "-f", "mov", "-enable_drefs", "0", "-threads", "2", "-i", str(path),
+            "-f", "mov", "-enable_drefs", "0", "-threads", "1", "-i", str(path),
             "-map", "0:V:0", "-an", "-frames:v", "1", "-c:v", "wrapped_avframe",
             "-f", "framehash", "-",
         ], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=20)
@@ -82,121 +207,3 @@ def check_video(path: Path):
         raise HTTPException(422, "無法讀取 MP4 的影像，請檢查檔案或重新匯出。") from exc
     if process.returncode or not any(line and not line.startswith(b"#") for line in process.stdout.splitlines()):
         raise HTTPException(422, "無法讀取 MP4 的影像，請檢查檔案或重新匯出。")
-
-
-def check_queue_capacity(db):
-    count = db.execute("""
-        SELECT count(*) FROM jobs WHERE status IN ('queued', 'processing')
-        OR redraw_status IN ('queued', 'processing')
-    """).fetchone()[0]
-    if count >= MAX_PENDING_JOBS:
-        raise HTTPException(503, "分析佇列已滿，請稍後再上傳。")
-
-
-def save_job(job_id, owner, size, trail_frames, filename):
-    status = "queued" if os.getenv("DRAGON_MODEL_EXECUTABLE") else "awaiting_model"
-    with database() as db:
-        db.execute("BEGIN IMMEDIATE")
-        check_queue_capacity(db)
-        db.execute("""
-            INSERT INTO jobs(id, owner, status, size_bytes, trail_frames, filename, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-        """, (job_id, owner, status, size, trail_frames, filename))
-    return status
-
-
-async def receive_video(request: Request, owner: str, trail_frames: int):
-    if request.headers.get("sec-fetch-site") == "cross-site":
-        raise HTTPException(403, "請從本站上傳。")
-    if request.headers.get("content-type") != "video/mp4":
-        raise HTTPException(415, "請上傳一支 MP4 影片。")
-    if int(request.headers.get("content-length") or 0) > MAX_UPLOAD_BYTES:
-        raise HTTPException(413, "影片超過 512 MiB。")
-    if UPLOAD_LIMIT.locked():
-        raise HTTPException(503, "目前有其他影片正在上傳，請稍後再試。")
-
-    job_id = uuid.uuid4().hex
-    # 用於畫面顯示，磁碟上的檔名仍由伺服器決定。
-    filename = unquote(request.headers.get("x-video-name", "")[:4096])
-    filename = "".join(char for char in filename if char.isprintable()).strip()[:255] or None
-    folder = job_folder(job_id)
-    path = folder / "input.mp4"
-    async with UPLOAD_LIMIT:
-        folder.mkdir(parents=True, exist_ok=False)
-        stored = False
-        try:
-            size = 0
-            with path.open("xb") as output:
-                async for chunk in request.stream():
-                    size += len(chunk)
-                    if size > MAX_UPLOAD_BYTES:
-                        raise HTTPException(413, "影片超過 512 MiB。")
-                    if chunk:
-                        await run_in_threadpool(output.write, chunk)
-            if not size:
-                raise HTTPException(422, "影片是空檔案。")
-            await run_in_threadpool(check_video, path)
-            status = await run_in_threadpool(save_job, job_id, owner, size, trail_frames, filename)
-            stored = True
-        except OSError as exc:
-            raise HTTPException(503, "伺服器無法儲存或讀取影片。") from exc
-        finally:
-            if not stored:
-                shutil.rmtree(folder, ignore_errors=True)
-    return {"id": job_id, "status": status, "filename": filename}
-
-
-def list_jobs(owner, limit, offset):
-    with database() as db:
-        rows = db.execute("""
-            SELECT id, status, filename, created_at FROM jobs
-            WHERE owner = ? ORDER BY rowid DESC LIMIT ? OFFSET ?
-        """, (owner, limit + 1, offset)).fetchall()
-    return {
-        "items": [dict(zip(("id", "status", "filename", "created_at"), row)) for row in rows[:limit]],
-        "has_more": len(rows) > limit,
-    }
-
-
-def get_job(job_id, owner):
-    with database() as db:
-        row = db.execute("SELECT status, size_bytes, trail_frames, redraw_status, filename FROM jobs WHERE id = ? AND owner = ?",
-                         (job_id, owner)).fetchone()
-    if row is None:
-        raise HTTPException(404, "找不到這次的影片任務。")
-    status, size, trail_frames, redraw_status, filename = row
-    return {
-        "id": job_id, "status": status, "size_bytes": size, "filename": filename,
-        "trail_frames": trail_frames, "redraw_status": redraw_status,
-        "can_redraw": status == "succeeded" and (job_folder(job_id) / "paddle-points.csv").is_file(),
-        "video_url": f"/api/jobs/{job_id}/video?trail={trail_frames or 0}" if status == "succeeded" else None,
-    }
-
-
-def request_redraw(job_id, owner, frames):
-    job = get_job(job_id, owner)
-    if not job["can_redraw"] or not os.getenv("DRAGON_MODEL_EXECUTABLE"):
-        raise HTTPException(409, "這筆影片沒有可用的推論座標，請重新上傳。")
-    with database() as db:
-        db.execute("BEGIN IMMEDIATE")
-        current, status = db.execute(
-            "SELECT trail_frames, redraw_status FROM jobs WHERE id = ?", (job_id,)
-        ).fetchone()
-        if status in ("queued", "processing"):
-            raise HTTPException(409, "槳影正在更新，請稍候。")
-        if current != frames:
-            check_queue_capacity(db)
-            db.execute("UPDATE jobs SET redraw_frames = ?, redraw_status = 'queued' WHERE id = ?", (frames, job_id))
-    return get_job(job_id, owner)
-
-
-def save_feedback(job_id, owner, vote, tags, reason):
-    if get_job(job_id, owner)["status"] != "succeeded":
-        raise HTTPException(409, "分析完成後才能送出反饋。")
-    cleaned_tags = list(dict.fromkeys(tag.strip() for tag in tags if tag.strip()))
-    with database() as db:
-        db.execute("""
-            INSERT INTO job_feedback(job_id, vote, tags, reason) VALUES (?, ?, ?, ?)
-            ON CONFLICT(job_id) DO UPDATE SET vote=excluded.vote, tags=excluded.tags,
-            reason=excluded.reason, updated_at=CURRENT_TIMESTAMP
-        """, (job_id, vote, json.dumps(cleaned_tags, ensure_ascii=False), reason.strip()))

@@ -1,6 +1,6 @@
 # 工作進度
 
-前端目前版本與交接都在 `main`。每位組員更新自己的工作列。以下是暫用稱呼，確定分工後可換成姓名或 GitHub 帳號。功能範圍與開發順序見 [SPEC.md](SPEC.md)。
+登入版在 `main`，公開免登入版在 `feat/public-mvp`（尚未併入 `main`）。每位組員更新自己的工作列。以下是暫用稱呼，確定分工後可換成姓名或 GitHub 帳號。功能範圍與開發順序見 [SPEC.md](SPEC.md)。
 
 ## 進行中交接
 
@@ -8,8 +8,16 @@
 | --- | --- | --- | --- | --- |
 | 組員 A（發起人） | 槳影調整、入水參考線、反饋與推論紀錄 | 本機已驗證 | `main` | 已在本機 GPU 測試站驗證重畫、水平線、反饋儲存與歷史切換。 |
 | 組員 B（Justin0326） | 正式主機整合與驗收 | 待驗收 | `main` | 依下方接手步驟設定模型路徑，跑完整上傳、推論及播放流程。 |
+| Codex（協助 Bongo） | 公開免登入 MVP | 本機已驗證 | `feat/public-mvp` | 兩核容器內已驗證 Chrome 播放、反饋與捐片，並用團隊 CPU 權重驗證橫向、帶旋轉資訊的直向合成影片及暫存清除。仍待手機原片與公開部署審核。 |
+| Codex（協助 Bongo） | 上傳與推論進度條 | 本機已驗證 | `feat/public-mvp` | Chrome 驗證限速上傳與中途進度。團隊模型驗證 120 幀逐批回報。測試站已依要求停止。 |
+| Codex（協助 Bongo） | 座標直出、分段計時與播放器介面 | 本機已驗證 | `feat/public-mvp` | 真實短片、帶旋轉資訊的合成影片及容器計時通過。Chrome 驗證幀數輸入、水平線與 300px 版面。 |
+| Claude Code（協助 Bongo） | 下載槳影影片 | 本機已驗證 | `feat/public-mvp` | 瀏覽器端用 WebCodecs 匯出，新增前端依賴 `mediabunny`。改動在 `ResultPlayer.tsx`、`drawTrail.ts`、`exportWorker.ts`、`main.css`、`package.json`。容器內建置通過，Chrome 以合成影片和模擬 API 驗證下載與取消。待用真實原片及手機驗收。 |
+| Claude Code（協助 Bongo） | 排隊人數顯示、推論進度條、全螢幕與播放控制列、結果保留 30 分鐘 | 本機已驗證 | `feat/public-mvp` | 容器內用團隊模型驗證排隊人數（1、2、取消後遞減）與逐批進度，未輪詢 70 秒任務仍完成。Chrome 以模擬驗證全螢幕疊圖。尚未在 Firefox、Safari 與手機驗證全螢幕和自訂控制列。 |
+| Claude Code（協助 Bongo） | 清除登入版程式與文件整理 | 本機已驗證 | `feat/public-mvp` | 已刪除登入、推論紀錄、舊版重畫腳本與帳號測試，移除對應樣式，文件已更新。 |
 
-**接手第一步**：同步 `main`，向團隊取得模型腳本 `infer_sg11.py` 和權重 `paddle_pose_n3f960_s3_ep98.pt`。在主機把 `DRAGON_MODEL_DIR` 設為實際模型資料夾，依 [README.md](README.md#使用-yolo11n-cpu-模型docker) 啟動 Docker。有 NVIDIA GPU 時，可加入 [GPU 設定](README.md#改用-nvidia-gpu-推論)。建立或沿用驗收帳號，取一支未疊圖的原片跑完登入、上傳、推論、播放與跳轉。再調整槳影並套用，拖曳入水參考線，送出反饋，最後上傳第二支影片並從「推論紀錄」切回第一支。
+**公開 MVP 接手第一步**（公開版尚未併入 `main`，在 `feat/public-mvp`）：依 [README.md](README.md#啟動-mvp) 使用有 CPU 配額的容器建置，跑完一次分析與反饋，再從手機實測原片播放與疊圖。
+
+**既有登入版交接（提交 `63650ca`）**：同步該版，向團隊取得模型腳本 `infer_sg11.py` 和權重 `paddle_pose_n3f960_s3_ep98.pt`，設定 `DRAGON_MODEL_DIR`，依該版 README 啟動 Docker。建立或沿用驗收帳號，以未疊圖原片驗證登入、上傳、推論、播放、跳轉、槳影調整、入水參考線、反饋和推論紀錄。
 
 ## 暫停或交接紀錄
 
