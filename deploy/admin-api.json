@@ -2,10 +2,38 @@
   "openapi": "3.1.0",
   "info": {
     "title": "dragon-boat admin API",
-    "description": "龍舟划槳網站的管理 API。\n\n- 位址是主機的 `http://127.0.0.1:18101`，沒有驗證。只能從主機本機（或 SSH tunnel）呼叫，不要經反向代理公開。\n- 回饋和影片是同一筆紀錄：影片只能透過回饋取得，刪除時一起刪。`video` 是 `null` 代表沒有捐贈影片。\n- 要把資料搬走：讀 `/admin/feedback`，下載各筆影片，確認存好後再 `DELETE` 那一筆。\n- 下架（`PUT /admin/online` 送 `false`）期間公開網站回 503、進行中的分析全部中止、自動更新停止；恢復上架時一起恢復。重啟後維持原本的上下架狀態。\n- `/admin/logs` 只有網站程式自己的 log；模型行程印出的錯誤要在主機看 `docker logs`。\n- 網站整個掛掉時這組 API 也不會回應，只能用主機的 `docker logs`、`docker restart`。\n- 帶 `Sec-Fetch-Site: cross-site` 的請求回 403。\n",
-    "version": "1"
+    "description": "龍舟划槳網站的管理 API。\n\n- 操作前先打 `GET /admin/health`：`api_version` 的主版號不是你支援的就不要操作。\n- 位址是主機的 `http://127.0.0.1:18101`，沒有驗證。只能從主機本機（或 SSH tunnel）呼叫，不要經反向代理公開。\n- 回饋和影片是同一筆紀錄：影片只能透過回饋取得，刪除時一起刪。`video` 是 `null` 代表沒有捐贈影片。\n- 要把資料搬走：讀 `/admin/feedback`，下載各筆影片，確認存好後再 `DELETE` 那一筆。\n- 下架（`PUT /admin/online` 送 `false`）期間公開網站回 503、進行中的分析全部中止、自動更新停止；恢復上架時一起恢復。重啟後維持原本的上下架狀態。\n- `/admin/logs` 只有網站程式自己的 log；模型行程印出的錯誤要在主機看 `docker logs`。\n- 網站整個掛掉時這組 API 也不會回應，只能用主機的 `docker logs`、`docker restart`。\n- 帶 `Sec-Fetch-Site: cross-site` 的請求回 403。\n",
+    "version": "1.1"
   },
   "paths": {
+    "/admin/health": {
+      "get": {
+        "summary": "健康檢查與版本",
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "有檢查沒通過",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/status": {
       "get": {
         "summary": "網站狀態",
@@ -375,6 +403,31 @@
   },
   "components": {
     "schemas": {
+      "Checks": {
+        "properties": {
+          "database": {
+            "type": "boolean",
+            "title": "Database"
+          },
+          "model": {
+            "type": "boolean",
+            "title": "Model",
+            "description": "推論程式存在"
+          },
+          "worker": {
+            "type": "boolean",
+            "title": "Worker",
+            "description": "分析排程還在跑"
+          }
+        },
+        "type": "object",
+        "required": [
+          "database",
+          "model",
+          "worker"
+        ],
+        "title": "Checks"
+      },
       "Donations": {
         "properties": {
           "count": {
@@ -462,6 +515,40 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "Health": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "description": "checks 全部通過；下架不算不健康"
+          },
+          "checks": {
+            "$ref": "#/components/schemas/Checks"
+          },
+          "online": {
+            "type": "boolean",
+            "title": "Online"
+          },
+          "api_version": {
+            "type": "string",
+            "title": "Api Version"
+          },
+          "commit": {
+            "type": "string",
+            "title": "Commit",
+            "description": "建 image 時的 git commit SHA；本機建置是 `unknown`"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok",
+          "checks",
+          "online",
+          "api_version",
+          "commit"
+        ],
+        "title": "Health"
       },
       "History": {
         "properties": {

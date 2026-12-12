@@ -54,6 +54,7 @@ jobs:
       - name: Build and push model image
         run: |
           docker build --target model \
+            --build-arg DRAGON_COMMIT="$GITHUB_SHA" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             -t "$IMAGE:$GITHUB_SHA" .
           docker push "$IMAGE:$GITHUB_SHA"

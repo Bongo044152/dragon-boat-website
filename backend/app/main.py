@@ -33,7 +33,7 @@ async def lifespan(app):
     app.state.donation_uploading = False
     watcher = asyncio.create_task(app.state.jobs.watch())
     port = os.getenv("DRAGON_ADMIN_PORT")
-    stop_admin = await admin.serve(app.state.jobs, int(port)) if port else None
+    stop_admin = await admin.serve(app.state.jobs, watcher, int(port)) if port else None
     try:
         yield
     finally:

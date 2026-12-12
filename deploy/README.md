@@ -39,6 +39,17 @@ push `main` → CI 通過後建 model image 推到 GHCR（tag = commit SHA）→
 
 規格是本資料夾的 [admin-api.json](admin-api.json)（OpenAPI）。網站執行中也可看 `/admin/openapi.json`，或用 `ssh -L 18101:127.0.0.1:18101 server` 後開 <http://127.0.0.1:18101/admin/docs>（Swagger UI，介面的 JS 從 CDN 載入）。
 
+操作前先打 `GET /admin/health`：
+
+```json
+{"ok": true, "checks": {"database": true, "model": true, "worker": true},
+ "online": true, "api_version": "1.1", "commit": "<git SHA>"}
+```
+
+- 有檢查沒通過回 503。下架不算不健康。
+- `api_version`：不相容的變更（刪路徑、改欄位或語意）進主版號，只新增進次版號。呼叫端遇到不認得的主版號就不要操作。版本在 `backend/app/admin.py` 的 `API_VERSION`，改 API 時要一起改。
+- `commit`：CI 建 image 時帶入的 git SHA。
+
 改了 `backend/app/admin.py` 要重新匯出規格：
 
 ```bash

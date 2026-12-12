@@ -162,6 +162,8 @@
 - 本機用部署用的 compose 與合成影片驗證過 API、舊 schema 升級、上下架、重啟，以及 `update.sh` 的部署、回退、pull 失敗。
 - 已部署到 `server`（`2beabb5`），`deploy/` 檔案已同步，原有的一筆測試回饋已接上影片。部署前的資料庫備份在 `~/.local/share/dragon-boat/backup/`。接手第一步：依 `deploy/admin-api.json` 開發管理介面。
 
+- 追加 `GET /admin/health`（健康檢查、API 版本 `1.1`、image 的 git commit）。commit 由 `ci.yml` 用 `--build-arg DRAGON_COMMIT` 帶入。本機用 web image 掛載程式驗證過 200 與 503；model image 的 build arg 由 CI 建置，部署後以 `health` 的 `commit` 確認。README 與 `deploy/README.md` 已同步。
+
 ### 交接範本
 
 - 日期、負責人與任務：

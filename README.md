@@ -55,9 +55,13 @@ docker compose -f compose.yaml -f compose.model.yaml -f compose.gpu.yaml up -d -
 
 - 推論用原片與槳端點資料只存在容器的暫存目錄。伺服器回傳時間戳與座標，瀏覽器繪製槳影。完成或取消後清理暫存。
 - 容器日誌以 `dragon_timing` 記錄上傳、驗證、排隊、影片時間戳、模型載入、解碼讀取、推論、平滑、回應組裝和清理的耗時。
-- `data` Docker volume 保留 `/data/mvp/feedback.sqlite3` 與 `/data/mvp/donations/`。反饋和候選影片各自儲存，無持久化的任務連結。候選影片區上限為 5 GiB。
+- `data` Docker volume 保留 `/data/mvp/` 下的 `feedback.sqlite3`（反饋與分析紀錄）、`donations/`、`state.json`（上下架狀態）與 `logs/`。候選影片掛在對應的反饋紀錄上，刪除反饋時一起刪。候選影片區上限為 5 GiB。
 - 最多同時接收兩筆推論上傳，包含正在傳輸、排隊及推論中的任務最多四筆。每次只允許一筆自願素材上傳。
 - 先前登入版本的資料仍在原本位置。新版只使用 `/data/mvp` 儲存反饋和候選影片。
+
+## 管理 API
+
+部署版在另一個 port 提供管理 API（健康檢查與版本、狀態、分析、反饋與影片、log、上下架、重啟），只綁主機本機、沒有驗證。用法見 [deploy/README.md](deploy/README.md#管理-api)，規格是 [deploy/admin-api.json](deploy/admin-api.json)。本機的 `compose.yaml` 沒有開啟；要開就設環境變數 `DRAGON_ADMIN_PORT` 並對應 port。
 
 歷史交接見 [STATUS.md](STATUS.md)。
 

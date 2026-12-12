@@ -35,6 +35,9 @@ RUN python -m venv /opt/model-venv \
 COPY --chmod=755 backend/scripts/run_yolo11n_pose /usr/local/bin/run-yolo11n-pose
 COPY model /opt/dragon-model
 ENV YOLO_CONFIG_DIR=/tmp/ultralytics PYTHONPATH=/app/backend
+# 放最後：每個 commit 只有這一層不同，不影響上面的快取
+ARG DRAGON_COMMIT=unknown
+ENV DRAGON_COMMIT=$DRAGON_COMMIT
 USER dragon
 
 FROM runtime AS web

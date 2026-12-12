@@ -3,22 +3,27 @@ import asyncio
 import json
 import os
 import signal
+import sqlite3
 from datetime import datetime, timezone
+from pathlib import Path
 from time import monotonic
 from typing import Literal
 
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 from . import store
 from .jobs import ACTIVE_STATUSES, reject_cross_site
 
 STARTED = monotonic()
+# 不相容的變更（刪路徑、改欄位或語意）進主版號；只新增進次版號
+API_VERSION = "1.1"
 
 DESCRIPTION = """龍舟划槳網站的管理 API。
 
+- 操作前先打 `GET /admin/health`：`api_version` 的主版號不是你支援的就不要操作。
 - 位址是主機的 `http://127.0.0.1:18101`，沒有驗證。只能從主機本機（或 SSH tunnel）呼叫，不要經反向代理公開。
 - 回饋和影片是同一筆紀錄：影片只能透過回饋取得，刪除時一起刪。`video` 是 `null` 代表沒有捐贈影片。
 - 要把資料搬走：讀 `/admin/feedback`，下載各筆影片，確認存好後再 `DELETE` 那一筆。
@@ -29,7 +34,7 @@ DESCRIPTION = """龍舟划槳網站的管理 API。
 """
 
 app = FastAPI(
-    title="dragon-boat admin API", version="1", description=DESCRIPTION,
+    title="dragon-boat admin API", version=API_VERSION, description=DESCRIPTION,
     docs_url="/admin/docs", redoc_url=None, openapi_url="/admin/openapi.json",
     generate_unique_id_function=lambda route: route.name,
     dependencies=[Depends(reject_cross_site)])
@@ -44,6 +49,20 @@ class State(BaseModel):
     online: bool
     updated_at: str | None = Field(description="上次自動部署成功的時間（ISO 8601，UTC）；還沒有紀錄時是 null")
     update_failure: UpdateFailure | None = Field(description="null 代表最近一次更新沒有失敗")
+
+
+class Checks(BaseModel):
+    database: bool
+    model: bool = Field(description="推論程式存在")
+    worker: bool = Field(description="分析排程還在跑")
+
+
+class Health(BaseModel):
+    ok: bool = Field(description="checks 全部通過；下架不算不健康")
+    checks: Checks
+    online: bool
+    api_version: str
+    commit: str = Field(description="建 image 時的 git commit SHA；本機建置是 `unknown`")
 
 
 class Donations(BaseModel):
@@ -102,8 +121,9 @@ def now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-async def serve(jobs, port):
+async def serve(jobs, watcher, port):
     app.state.jobs = jobs
+    app.state.watcher = watcher
     server = uvicorn.Server(uvicorn.Config(
         app, host="0.0.0.0", port=port, lifespan="off", access_log=False, log_config=None))
     # serve() 會接管 signal，會蓋掉主服務的；改用不接管的 _serve()
@@ -119,6 +139,24 @@ async def serve(jobs, port):
 def donation_path(name):
     path = store.DONATIONS / name if name else None
     return path if path and path.is_file() else None
+
+
+@app.get("/admin/health", response_model=Health, summary="健康檢查與版本",
+         responses={503: {"model": Health, "description": "有檢查沒通過"}})
+def health(request: Request):
+    try:
+        with store.database() as db:
+            db.execute("SELECT 1 FROM feedback LIMIT 1")
+        database = True
+    except sqlite3.Error:
+        database = False
+    executable = request.app.state.jobs.executable
+    checks = {"database": database, "model": bool(executable) and Path(executable).is_file(),
+              "worker": not request.app.state.watcher.done()}
+    ok = all(checks.values())
+    return JSONResponse({"ok": ok, "checks": checks, "online": store.load_state()["online"],
+                         "api_version": API_VERSION, "commit": os.getenv("DRAGON_COMMIT", "unknown")},
+                        status_code=200 if ok else 503)
 
 
 @app.get("/admin/status", response_model=Status, summary="網站狀態")
