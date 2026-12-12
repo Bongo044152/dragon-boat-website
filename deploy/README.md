@@ -27,3 +27,5 @@ push `main` → CI 通過後建 model image 推到 GHCR（tag = commit SHA）→
 反向代理加上指向 `127.0.0.1:18100` 的網站設定。`server` 上的部署檔改版時要手動更新。
 
 查看紀錄：`journalctl --user -u custom-dragon-boat-update`。
+
+部署失敗，或 pull 連續 5 次失敗時，透過主機上的 `custom-failure-notify` 通知。

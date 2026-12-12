@@ -21,6 +21,10 @@
 
 ## 暫停或交接紀錄
 
+### 2026-12-12｜部署失敗通知
+
+- 更新 unit 接上主機的 `custom-failure-notify`。pull 失敗連續第 5 次才通知一次。
+
 ### 2026-12-12｜推論改用 6 個大核心、上傳畫面置中
 
 - `deploy/compose.yaml`：`cpus` 2 → 6，以 `taskset` 綁大核心。主機上的 compose 需手動更新。

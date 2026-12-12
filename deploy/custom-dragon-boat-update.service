@@ -1,5 +1,6 @@
 [Unit]
 Description=Update dragon-boat website
+OnFailure=custom-failure-notify@%n.service
 
 [Service]
 Type=oneshot
