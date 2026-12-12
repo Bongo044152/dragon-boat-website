@@ -35,4 +35,5 @@ export function drawTrail(
     ctx.arc(x(horizontal), y(vertical), 4 * unit, 0, 2 * Math.PI);
     ctx.fill();
   }
+  return last;
 }

@@ -1,13 +1,18 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { PhaseTimeline } from './PhaseTimeline';
+import { paddlePhases, paddleAngle } from './paddlePhases';
 import { drawTrail } from './drawTrail';
 import type { ExportMessage } from './exportWorker';
 
 type Frame = [number] | [number, number, number, number, number];
 export type PaddleResult = { width: number; height: number; frames: Frame[] };
 
-export function ResultPlayer({ file, result }: { file: File; result: PaddleResult }) {
+export function ResultPlayer({ file, result, feedback }: { file: File; result: PaddleResult; feedback?: ReactNode }) {
   const video = useRef<HTMLVideoElement>(null);
+  const angleOverlay = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const waterlineArea = useRef<HTMLDivElement>(null);
   const lineDrag = useRef<{ y: number; height: number } | null>(null);
   const [line, setLine] = useState(50);
   const [lineVisible, setLineVisible] = useState(false);
@@ -22,6 +27,8 @@ export function ResultPlayer({ file, result }: { file: File; result: PaddleResul
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [blade, setBlade] = useState(30);
+  const phases = useMemo(() => lineVisible ? paddlePhases(result, line, blade) : null, [result, line, lineVisible, blade]);
 
   useEffect(() => () => exporter.current?.terminate(), []);
 
@@ -97,9 +104,56 @@ export function ResultPlayer({ file, result }: { file: File; result: PaddleResul
       const fit = Math.min(width / player.videoWidth, height / player.videoHeight);
       const displayedWidth = player.videoWidth * fit;
       const displayedHeight = player.videoHeight * fit;
+      const reference = waterlineArea.current;
+      if (reference) {
+        reference.style.insetInline = `${(width - displayedWidth) / width * 50}%`;
+        reference.style.insetBlock = `${(height - displayedHeight) / height * 50}%`;
+      }
       const x = (point: number) => (width - displayedWidth) / 2 + point * displayedWidth / result.width;
       const y = (point: number) => (height - displayedHeight) / 2 + point * displayedHeight / result.height;
-      drawTrail(ctx, result, time, frames, x, y, ratio);
+      const row = drawTrail(ctx, result, time, frames, x, y, ratio);
+      const overlay = angleOverlay.current;
+      if (!overlay) return;
+      if (!row || (row[1] === row[3] && row[2] === row[4])) {
+        overlay.textContent = '目前未追蹤到槳';
+        return;
+      }
+      const angle = paddleAngle(row[3] - row[1], row[4] - row[2]);
+      let label = `槳角 ${angle.toFixed(1)}°`;
+      if (phases) {
+        const root = row[4] - (row[4] - row[2]) * blade / 100;
+        const level = result.height * line / 100;
+        const state = Math.min(root, row[4]) > level ? '完全沒入'
+          : Math.max(root, row[4]) < level ? '完全離水' : '部分沒入';
+        label += ` · ${state}`;
+        const rootX = x(row[3] - (row[3] - row[1]) * blade / 100);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, y(level), width, height - y(level));
+        ctx.clip();
+        ctx.strokeStyle = '#36e0db';
+        ctx.lineWidth = 5 * ratio;
+        ctx.lineCap = 'butt';
+        ctx.beginPath();
+        ctx.moveTo(x(row[1]), y(row[2]));
+        ctx.lineTo(x(row[3]), y(row[4]));
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.fillStyle = '#8fffe1';
+        ctx.beginPath();
+        ctx.arc(rootX, y(root), 5 * ratio, 0, Math.PI * 2);
+        ctx.fill();
+
+        let index = phases.events.length - 1;
+        while (index >= 0 && phases.events[index].time > time + 0.0001) index--;
+        const recent = phases.events[index];
+        if (recent && time - recent.time < 0.7) {
+          label += `
+${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
+        }
+      }
+      overlay.textContent = label;
     };
 
     const redraw = () => draw(player.currentTime);
@@ -122,11 +176,22 @@ export function ResultPlayer({ file, result }: { file: File; result: PaddleResul
       player.removeEventListener('loadeddata', redraw);
       player.removeEventListener('seeked', redraw);
     };
-  }, [frames, result]);
+  }, [frames, result, phases, line, blade]);
+
+  const events = phases?.events ?? [];
+  let entryIndex = -1;
+  for (let index = 0; index < events.length && events[index].time <= time + 0.0001; index++) {
+    if (events[index].type === 'entry') entryIndex = index;
+  }
+  const entry = events[entryIndex];
+  const next = events[entryIndex + 1];
+  const exit = entry && next?.type === 'exit' && next.time <= time + 0.0001 && next.start?.time === entry.time ? next : undefined;
+  const recovery = entry?.start?.type === 'exit' ? entry.time - entry.start.time : undefined;
 
   return (
     <section className="result-player" aria-label="分析結果">
       {error && <p className="error" role="alert">瀏覽器無法播放這支原片，請改用可播放的 H.264 MP4。</p>}
+      <div className="result-media">
       <div ref={stage} className="result-stage">
       <div className="result-video-frame">
         <video ref={video} className="video-preview" aria-label="船槳軌跡影片" playsInline preload="metadata" onError={() => setError(true)}
@@ -138,8 +203,9 @@ export function ResultPlayer({ file, result }: { file: File; result: PaddleResul
             stage.current?.style.setProperty('--ar', `${event.currentTarget.videoWidth} / ${event.currentTarget.videoHeight}`);
           }} />
         <canvas ref={canvas} className="paddle-overlay" aria-hidden="true" />
+        <div className="angle-overlay" ref={angleOverlay} />
         {lineVisible && (
-          <>
+          <div ref={waterlineArea} className="waterline-area">
             <div className="waterline" style={{ top: `${line}%` }} aria-hidden="true" />
             <button type="button" className="waterline-handle"
               aria-label={`調整入水水平參考線，目前高度 ${Math.round(100 - line)}%`}
@@ -151,7 +217,7 @@ export function ResultPlayer({ file, result }: { file: File; result: PaddleResul
               onPointerMove={(event) => {
                 const start = lineDrag.current;
                 if (!start || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
-                const box = event.currentTarget.closest('.result-video-frame')?.getBoundingClientRect();
+                const box = waterlineArea.current?.getBoundingClientRect();
                 if (box?.height) setLine(Math.max(0, Math.min(100, start.height + (event.clientY - start.y) / box.height * 100)));
               }}
               onLostPointerCapture={() => { lineDrag.current = null; }}
@@ -162,7 +228,7 @@ export function ResultPlayer({ file, result }: { file: File; result: PaddleResul
                 setLine((current) => Math.max(0, Math.min(100, current + direction)));
               }}
             ><span aria-hidden="true">↕</span></button>
-          </>
+          </div>
         )}
       </div>
       <div className="result-transport">
@@ -176,6 +242,35 @@ export function ResultPlayer({ file, result }: { file: File; result: PaddleResul
         )}
       </div>
       </div>
+      {phases && <PhaseTimeline events={phases.events}
+        emptyMessage={phases.tipCrossed ? '槳尖曾穿越水平線，但未記錄到完整入水或出水。請確認綠點（槳葉上緣）與藍點（槳尖）的位置。'
+          : phases.interrupted ? '追蹤曾中斷，連續影格中未偵測到完整入水或出水。'
+          : '目前未偵測到完整入水或出水。請確認水平線與槳葉比例。'} duration={duration} time={time} onSeek={(position) => {
+        if (video.current) {
+          const target = result.frames.find(row => row[0] >= position)?.[0] ?? position;
+          video.current.currentTime = target;
+          setTime(target);
+        }
+      }} />}
+      </div>
+      <aside className="result-tools" aria-label="單槳數據與分析設定">
+        <section className="result-metrics">
+          <h3>本槳數據</h3>
+          {entry ? (
+            <dl>
+              <div><dt>入水角度</dt><dd>{entry.angle.toFixed(1)}°</dd></div>
+              <div><dt>出水角度</dt><dd>{exit ? exit.angle.toFixed(1) + '°' : '—'}</dd></div>
+              <div><dt>水中時間</dt><dd>{exit ? (exit.time - entry.time).toFixed(2) + ' 秒' : '—'}</dd></div>
+              <div><dt>回槳時間</dt><dd>{recovery === undefined ? '—' : recovery.toFixed(2) + ' 秒'}</dd></div>
+            </dl>
+          ) : <p>{lineVisible ? '移動播放位置或選取時間軸上的入水標記。' : '開啟入水水平參考線以查看單槳數據。'}</p>}
+        </section>
+        <section className="result-options">
+          <h3>分析設定</h3>
+      {lineVisible && <label className="blade-ratio">槳葉占全槳長度（綠點為估算上緣）
+        <input type="range" min="1" max="100" value={blade} onChange={event => setBlade(event.currentTarget.valueAsNumber)} />
+        {blade}%
+      </label>}
       <div className="result-player-controls">
         <div className="trail-duration">
           <label htmlFor={framesId}>槳影持續時間</label>
@@ -202,6 +297,7 @@ export function ResultPlayer({ file, result }: { file: File; result: PaddleResul
         </div>
         <label className="waterline-toggle"><input type="checkbox" checked={lineVisible} onChange={(event) => setLineVisible(event.currentTarget.checked)} /> 顯示入水水平參考線</label>
       </div>
+        </section>
       <div className="result-export">
         {exportPercent === null ? (
           <button type="button" className="button button-outline" onClick={download}>下載槳影影片</button>
@@ -214,6 +310,8 @@ export function ResultPlayer({ file, result }: { file: File; result: PaddleResul
         )}
         {exportError && <p className="error" role="alert">匯出失敗，請改用新版 Chrome 或 Edge 再試一次。</p>}
       </div>
+      {feedback}
+      </aside>
     </section>
   );
 }

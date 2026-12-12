@@ -153,7 +153,7 @@ export function DemoPage() {
   return (
     <main className="shell workspace">
       <h1>室內龍舟划槳 Demo</h1>
-      <div className="analysis-layout">
+      <div className={result && file ? "analysis-layout analysis-layout-result" : "analysis-layout"}>
         <section className="panel analysis-panel" aria-labelledby="input-heading">
           <h2 id="input-heading">影片分析</h2>
           {error && <p className="error" role="alert">{error}</p>}
@@ -161,7 +161,7 @@ export function DemoPage() {
             clearJob();
             setFile(next);
           }}>
-            {result && file ? <ResultPlayer file={file} result={result} /> : active && (
+            {result && file ? <ResultPlayer file={file} result={result} feedback={job && <ResultFeedback id={job.id} token={job.token} file={file} />} /> : active && (
               <div className="job-status" role="status">
                 <strong className="job-status-title">{analysisLabel}</strong>
                 {progress ? (
@@ -187,9 +187,7 @@ export function DemoPage() {
             </div>
           )}
         </section>
-        <aside className="panel analysis-sidebar" aria-label="影片操作">
-          {result && file && job ? <ResultFeedback id={job.id} token={job.token} file={file} /> : (
-            <>
+        {!(result && file) && <aside className="panel analysis-sidebar" aria-label="影片操作">
               <p>影片在排隊及分析期間暫存在伺服器，分析結束或取消後清除。關閉此頁後需重新選片。</p>
               {active ? (
                 <button type="button" className="button button-outline" onClick={clearJob}>取消分析</button>
@@ -198,9 +196,7 @@ export function DemoPage() {
                   {uploading ? '上傳與檢查中…' : '上傳並分析'}
                 </button>
               )}
-            </>
-          )}
-        </aside>
+        </aside>}
       </div>
     </main>
   );
