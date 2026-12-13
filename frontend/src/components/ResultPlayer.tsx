@@ -44,7 +44,6 @@ export function ResultPlayer({ file, result, feedback, videoSaved, onVideoSaved,
   const selectingAngle = useRef(false);
   const canvas = useRef<HTMLCanvasElement>(null);
   const videoFrame = useRef<HTMLDivElement>(null);
-  const tools = useRef<HTMLElement>(null);
   const overview = useRef<HTMLCanvasElement>(null);
   const [view, setView] = useState(defaultView);
   const zoomed = view.scale > 1;
@@ -398,12 +397,7 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
     };
     if (usesVideoFrames) callback = player.requestVideoFrameCallback(onFrame);
     else player.addEventListener('timeupdate', redraw);
-    const observer = new ResizeObserver(([entry]) => {
-      if (document.fullscreenElement !== stage.current) {
-        tools.current?.style.setProperty('--result-video-height', `${entry.contentRect.height}px`);
-      }
-      redraw();
-    });
+    const observer = new ResizeObserver(redraw);
     observer.observe(layer);
     player.addEventListener('loadeddata', redraw);
     player.addEventListener('seeked', redraw);
@@ -540,6 +534,8 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
         </div>}
       </div>
       <div className="result-transport">
+        <input className="playback-progress" type="range" aria-label="播放位置" min={0} max={duration || 1} step={0.01} value={time} disabled={!duration}
+          onChange={(event) => seek(event.currentTarget.valueAsNumber)} />
         <button type="button" className="button button-outline transport-icon"
           aria-label={playing ? '暫停' : '播放'} title={playing ? '暫停' : '播放'}
           onClick={() => void (playing ? video.current?.pause() : video.current?.play())}>
@@ -570,9 +566,7 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
             <span aria-hidden="true">{volume}%</span>
           </label>
         </details>
-        <input type="range" aria-label="播放位置" min={0} max={duration || 1} step={0.01} value={time} disabled={!duration}
-          onChange={(event) => seek(event.currentTarget.valueAsNumber)} />
-        <span>{time.toFixed(1)} / {duration.toFixed(1)} 秒</span>
+        <span className="playback-time">{time.toFixed(1)} / {duration.toFixed(1)} 秒</span>
         {document.fullscreenEnabled && (
           <button type="button" className="button button-outline transport-icon"
             aria-label={fullscreen ? '離開全螢幕' : '全螢幕'} title={fullscreen ? '離開全螢幕' : '全螢幕'}
@@ -587,7 +581,7 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
           : phases.interrupted ? '追蹤曾中斷，連續影格中未偵測到完整入水或出水。'
           : '目前未偵測到完整入水或出水。請確認水平線與槳葉比例。'} duration={duration} time={time} onSeek={seek} />}
       </div>
-      <aside ref={tools} className="result-tools" aria-label="單槳數據與分析設定">
+      <aside className="result-tools" aria-label="結果操作、單槳數據與分析設定">
         <section className="result-metrics">
           <SectionHelp title="本槳數據">
             入水與出水角度是槳和水平線的夾角，水平為 0°，垂直為 90°。水中時間從入水算到出水，回槳時間從出水算到下一次入水。「—」表示目前沒有對應數據。
@@ -601,14 +595,18 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
         </section>
         <section className="result-options">
           <SectionHelp title="分析設定">
-            拖曳水平參考線對準影片中的水面，再依實際槳具調整槳葉占全槳長度的比例，以估算槳尖位置。槳影持續時間以幀計，可滾動或直接輸入數字，幀數越大，保留的軌跡越長。
+            拖曳水平參考線對準水面，再依實際槳具調整槳葉比例。橘色線段顯示在水面上的估算槳葉。槳影持續時間以幀計，可滾動或直接輸入數字，幀數越大，保留的軌跡越長。
           </SectionHelp>
+      <div className="result-player-controls">
+      <label className="waterline-toggle">
+        <span>顯示入水水平參考線</span>
+        <input type="checkbox" checked={lineVisible} onChange={(event) => setLineVisible(event.currentTarget.checked)} />
+      </label>
       <label className="blade-ratio">
-        <span>槳葉占全槳長度（橘色長度為估計槳葉）</span>
+        <span>槳葉占全槳長度</span>
         <input type="range" min="1" max="99" value={blade} disabled={!lineVisible} onChange={event => setBlade(event.currentTarget.valueAsNumber)} />
         <output>{blade}%</output>
       </label>
-      <div className="result-player-controls">
         <div className="trail-duration">
           <label htmlFor={framesId}>槳影持續時間</label>
           <div className="frame-stepper" ref={frameStepper}
@@ -653,42 +651,43 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
           </div>
           <span id={`${framesId}-unit`}>幀</span>
         </div>
-        <label className="waterline-toggle"><input type="checkbox" checked={lineVisible} onChange={(event) => setLineVisible(event.currentTarget.checked)} /> 顯示入水水平參考線</label>
       </div>
         </section>
-      <div className="result-export">
-        {exportPercent === null ? !saving && (
-          <>
-            <button type="button" className="button button-outline result-download"
-              onClick={downloadVideo}>下載槳影影片</button>
-            {ticket && (
+        <div className="result-actions">
+          {feedback}
+          <div className="result-export">
+            {exportPercent === null ? !saving && (
               <>
-                <button type="button" className="button button-outline"
-                  onClick={() => saveToCloud(videoName, (done) => exportVideo(done, () => endCloudSave()))}>影片存到雲端</button>
-                <button type="button" className="button button-outline"
-                  onClick={() => saveLocal(paddleCsv(result), csvName)}>下載 CSV</button>
-                <button type="button" className="button button-outline"
-                  onClick={() => saveToCloud(csvName, (done) => done(paddleCsv(result)))}>CSV 存到雲端</button>
+                <button type="button" className="button button-outline result-download"
+                  onClick={downloadVideo}>下載槳影影片</button>
+                {ticket && (
+                  <>
+                    <button type="button" className="button button-outline"
+                      onClick={() => saveToCloud(videoName, (done) => exportVideo(done, () => endCloudSave()))}>影片存到雲端</button>
+                    <button type="button" className="button button-outline"
+                      onClick={() => saveLocal(paddleCsv(result), csvName)}>下載 CSV</button>
+                    <button type="button" className="button button-outline"
+                      onClick={() => saveToCloud(csvName, (done) => done(paddleCsv(result)))}>CSV 存到雲端</button>
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                <progress aria-label="影片匯出進度" value={exportPercent} max={100} />
+                <span>匯出中 {exportPercent}%</span>
+                <button type="button" className="button button-outline" onClick={saving ? () => endCloudSave() : stopExport}>取消匯出</button>
               </>
             )}
-          </>
-        ) : (
-          <>
-            <progress aria-label="影片匯出進度" value={exportPercent} max={100} />
-            <span>匯出中 {exportPercent}%</span>
-            <button type="button" className="button button-outline" onClick={saving ? () => endCloudSave() : stopExport}>取消匯出</button>
-          </>
-        )}
-        {saving && exportPercent === null && (
-          <>
-            <span role="status">請在雲端視窗完成儲存…</span>
-            <button type="button" className="button button-outline" onClick={() => endCloudSave()}>取消</button>
-          </>
-        )}
-        {cloudNote && <p role="status">{cloudNote}</p>}
-        {exportError && <p className="error" role="alert">匯出失敗，請改用新版 Chrome 或 Edge 再試一次。</p>}
-      </div>
-      {feedback}
+            {saving && exportPercent === null && (
+              <>
+                <span role="status">請在雲端視窗完成儲存…</span>
+                <button type="button" className="button button-outline" onClick={() => endCloudSave()}>取消</button>
+              </>
+            )}
+            {cloudNote && <p role="status">{cloudNote}</p>}
+            {exportError && <p className="error" role="alert">匯出失敗，請改用新版 Chrome 或 Edge 再試一次。</p>}
+          </div>
+        </div>
       </aside>
       <dialog ref={reminder} className="app-dialog save-reminder" aria-labelledby={reminderTitle} aria-describedby={reminderDetails}
         onCancel={event => { event.preventDefault(); onDismissReminder(); }}>

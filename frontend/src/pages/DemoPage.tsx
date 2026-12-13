@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { VideoPicker } from '../components/VideoPicker';
 import { WelcomeDialog } from '../components/WelcomeDialog';
+import { ThemeToggle } from '../components/ThemeToggle';
 import { ResultPlayer, type PaddleResult } from '../components/ResultPlayer';
 import { ResultFeedback } from '../components/ResultFeedback';
 import { inspectVideo, MAX_UPLOAD_BYTES } from '../components/uploadMedia';
@@ -74,6 +75,8 @@ export function DemoPage() {
   const [analysis, setAnalysis] = useState<Pick<StatusUpdate, 'ahead' | 'phase' | 'progress'> | null>(null);
   const [error, setError] = useState('');
   const [statusError, setStatusError] = useState('');
+  const guide = useRef<HTMLDialogElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const id = job?.id;
   const token = job?.token;
   const uploading = uploadPercent !== null;
@@ -292,14 +295,27 @@ export function DemoPage() {
     : analysis?.phase === 'finalizing' ? '推論完成，正在整理結果…' : '推論中…';
 
   return (
-    <main className="shell workspace">
-      <h1>室內龍舟划槳 Demo</h1>
-      <WelcomeDialog />
-      <div className={result && file ? "analysis-layout analysis-layout-result" : "analysis-layout"}>
-        <section className="panel analysis-panel" aria-labelledby="input-heading">
-          <h2 id="input-heading">影片分析</h2>
+    <>
+      <header className="site-header">
+        <div className="site-header-inner">
+          <h1 className="site-brand"><span className="site-brand-mark" aria-hidden="true" />龍舟划槳分析</h1>
+          <div className="site-actions">
+            <button type="button" className="button button-quiet" aria-haspopup="dialog" onClick={() => guide.current?.showModal()}>
+              使用說明
+            </button>
+            {hasResult && <button type="button" className="button button-outline"
+              onClick={() => requestPick(() => fileInput.current?.click())}>更換影片</button>}
+            <ThemeToggle />
+          </div>
+        </div>
+      </header>
+      <WelcomeDialog dialog={guide} />
+      <main className={hasResult ? 'workspace workspace-result' : 'workspace workspace-upload'}>
+        <h2 id="input-heading" className="workspace-title">{hasResult ? '分析結果' : '上傳影片'}</h2>
+        {!hasResult && <p className="workspace-description">上傳划槳影片，查看槳影與入出水數據。</p>}
+        <section className="analysis-panel" aria-labelledby="input-heading">
           {error && <p className="error" role="alert">{error}</p>}
-          <VideoPicker file={file} confirmed={!!job} disabled={uploading || compression !== null}
+          <VideoPicker input={fileInput} hideChooseButton={hasResult} file={file} confirmed={!!job} disabled={uploading || compression !== null}
             onRequestPick={requestPick}
             extraAction={ticket && <button type="button" className="button button-outline"
               disabled={uploading || active || compression !== null} onClick={() => requestPick(pickFromCloud)}>從雲端選</button>}
@@ -352,9 +368,7 @@ export function DemoPage() {
               )}
             </div>
           )}
-        </section>
-        {!(result && file) && <aside className="panel analysis-sidebar" aria-label="影片操作">
-              <p>影片在排隊及分析期間暫存在伺服器，分析結束或取消後清除。關閉此頁後需重新選片。</p>
+          {!hasResult && <div className="upload-footer">
               {active ? (
                 <button type="button" className="button button-outline" onClick={clearJob}>取消分析</button>
               ) : details?.needsConversion ? (
@@ -364,8 +378,19 @@ export function DemoPage() {
                   {uploading ? '上傳與檢查中…' : '上傳並分析'}
                 </button>
               )}
+          </div>}
+        </section>
+        {!hasResult && <aside className="upload-guide" aria-labelledby="upload-guide-heading">
+          <h3 id="upload-guide-heading">影片規格</h3>
+          <dl>
+            <div><dt>檔案格式</dt><dd>MP4、MOV</dd></div>
+            <div><dt>影片解析度</dt><dd>短邊至少 720 像素</dd></div>
+            <div><dt>影片長度上限</dt><dd>5 分鐘</dd></div>
+            <div><dt>檔案大小上限</dt><dd>512 MiB</dd></div>
+          </dl>
+          <p>分析期間影片會暫存在伺服器，結束或取消後清除。關閉此頁後需重新選片。</p>
         </aside>}
-      </div>
-    </main>
+      </main>
+    </>
   );
 }

@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
 
 type VideoPickerProps = {
   file: File | null;
@@ -9,12 +9,13 @@ type VideoPickerProps = {
   processingLabel?: string;
   children?: ReactNode;
   extraAction?: ReactNode;
+  input: RefObject<HTMLInputElement | null>;
+  hideChooseButton?: boolean;
   onRequestPick?: (pick: () => void) => void;
   onSelect: (file: File | null) => void;
 };
 
-export function VideoPicker({ file, uploadedName, confirmed, disabled, processingLabel, children, extraAction, onRequestPick, onSelect }: VideoPickerProps) {
-  const input = useRef<HTMLInputElement>(null);
+export function VideoPicker({ file, uploadedName, confirmed, disabled, processingLabel, children, extraAction, input, hideChooseButton, onRequestPick, onSelect }: VideoPickerProps) {
   const dragDepth = useRef(0);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState('');
@@ -43,13 +44,13 @@ export function VideoPicker({ file, uploadedName, confirmed, disabled, processin
           <p className="drop-label filename">{filename}</p>
           <p className="file-status">{confirmed ? '影片已上傳' : processingLabel ?? '待上傳'}</p>
         </>
-      ) : <p className="drop-label">拖放一支 MP4 或 MOV 影片到這裡</p>}
+      ) : <p className="drop-label">將影片拖放到這裡</p>}
       {error && <p className="error">{error}</p>}
     </div>
   );
 
-  const chooseButton = (
-    <button type="button" disabled={disabled} className={`button ${confirmed ? 'button-outline' : 'button-primary'}`} aria-describedby={messageId}
+  const chooseButton = !hideChooseButton && (
+    <button type="button" disabled={disabled} className={`button ${filename || confirmed ? 'button-outline' : 'button-primary'}`} aria-describedby={messageId}
       onClick={() => {
         const pick = () => input.current?.click();
         if (onRequestPick) onRequestPick(pick);

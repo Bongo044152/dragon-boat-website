@@ -1,13 +1,12 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useState, type RefObject } from 'react';
 
 const hiddenUntilKey = 'dragon-welcome-hidden-until';
 const sevenDays = 7 * 24 * 60 * 60 * 1000;
 
-export function WelcomeDialog() {
-  const dialog = useRef<HTMLDialogElement>(null);
+export function WelcomeDialog({ dialog }: { dialog: RefObject<HTMLDialogElement | null> }) {
   const titleId = useId();
   const detailsId = useId();
-  const [secondsLeft, setSecondsLeft] = useState(2);
+  const [secondsLeft, setSecondsLeft] = useState(0);
 
   useEffect(() => {
     try {
@@ -15,6 +14,7 @@ export function WelcomeDialog() {
     } catch {
       // Show the guide when the browser blocks access to storage.
     }
+    setSecondsLeft(2);
     dialog.current?.showModal();
     const halfway = window.setTimeout(() => setSecondsLeft(1), 1000);
     const ready = window.setTimeout(() => setSecondsLeft(0), 2000);
@@ -22,7 +22,7 @@ export function WelcomeDialog() {
       window.clearTimeout(halfway);
       window.clearTimeout(ready);
     };
-  }, []);
+  }, [dialog]);
 
   return (
     <dialog ref={dialog} className="app-dialog welcome-dialog" aria-labelledby={titleId} aria-describedby={detailsId}>

@@ -29,7 +29,7 @@ export function PhaseTimeline({ events, duration, time, onSeek, emptyMessage }: 
   return (
     <section className="phase-timeline" aria-label="入水與回槳時間軸">
       <SectionHelp title="動作時間軸">
-        估算角度以水平為 0°，垂直為 90°。拖曳白色時間指標或點選標記，即可跳到對應時間。
+        估算角度以水平為 0°，垂直為 90°。拖曳虛線或點選標記，即可跳到對應時間。
       </SectionHelp>
       <div className="phase-timeline-rows">
             {duration > 0 && <div className="phase-playhead-track">
@@ -96,7 +96,7 @@ export function PhaseTimeline({ events, duration, time, onSeek, emptyMessage }: 
           {events.length ? <div className="phase-current">
             {latest && <span>{describe(latest)}</span>}
             {latest?.start && <span>{latest.type === 'exit' ? '水中' : '回槳'}持續 {format(latest.time - latest.start.time)}</span>}
-            {!latest && <span>拖曳白線或點選標記回看</span>}
+            {!latest && <span>拖曳虛線或點選標記回看</span>}
           </div> : <p className="phase-empty">{emptyMessage}</p>}
     </section>
   );
