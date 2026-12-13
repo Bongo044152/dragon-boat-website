@@ -8,6 +8,7 @@ import { inspectVideo, MAX_UPLOAD_BYTES } from '../components/uploadMedia';
 import type { CompressMessage } from '../components/compressWorker';
 import { openCloud, useTicket, type CloudWindow } from '../components/cloud';
 import { SmoothProgress } from '../components/SmoothProgress';
+import { ErrorCard } from '../components/ErrorCard';
 
 type JobStatus = 'queued' | 'processing' | 'succeeded' | 'failed';
 type Job = { id: string; token: string; status: JobStatus };
@@ -330,7 +331,7 @@ export function DemoPage() {
         <h2 id="input-heading" className="workspace-title">{hasResult ? '分析結果' : '上傳影片'}</h2>
         {!hasResult && <p className="workspace-description">上傳划槳影片，查看槳影與入出水數據。</p>}
         <section className="analysis-panel" aria-labelledby="input-heading">
-          {error && <p className="error" role="alert">{error}</p>}
+          <ErrorCard message={error} />
           <VideoPicker input={fileInput} hideChooseButton={hasResult} file={file} confirmed={!!job} disabled={uploading || compression !== null}
             onRequestPick={requestPick}
             extraAction={ticket && <button type="button" className="button button-outline"
@@ -358,7 +359,7 @@ export function DemoPage() {
           </VideoPicker>
           {file && !job && !uploading && (
             <div role="status">
-              {inspectionError && <p className="error">{inspectionError}</p>}
+              <ErrorCard message={inspectionError} />
               {!inspectionError && !details && <p>正在檢查影片規格…</p>}
               {details?.needsConversion && compression === null && (
                 <p>原始影片 {details.width}×{details.height}，轉檔後為 {details.targetWidth}×{details.targetHeight} 的 H.264 MP4。</p>

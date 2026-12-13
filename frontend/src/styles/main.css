@@ -418,3 +418,19 @@ h2 { margin: 0; font-size: 1.25rem; }
 @media (prefers-reduced-motion: no-preference) {
   .phase-tip { transition: opacity 160ms ease, transform 260ms cubic-bezier(.2,.9,.3,1.7), visibility 260ms; }
 }
+
+.error-card { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: start; gap: 12px; margin: 0 0 14px; padding: 14px 16px; border: 1px solid; border-radius: 14px; text-align: start; }
+.error-card > svg { width: 22px; height: 22px; }
+.error-card strong { display: block; }
+.error-card p { margin: 4px 0 0; color: inherit; font-size: .875rem; line-height: 1.6; overflow-wrap: anywhere; }
+.is-warning.error-card { color: #8a5300; background: #fff6df; border-color: #f0d28a; }
+.is-danger.error-card { color: #a32839; background: #fdeef0; border-color: #f0c0c7; }
+[data-theme="dark"] .is-warning.error-card { color: #ffd27a; background: #33270f; border-color: #6b5320; }
+[data-theme="dark"] .is-danger.error-card { color: #ffb5bb; background: #35191e; border-color: #6d303a; }
+[data-theme] p.error { margin-bottom: 14px; padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--error-ink) 12%, transparent); }
+p.error::before { content: '⚠\fe0e  '; }
+@media (prefers-reduced-motion: no-preference) {
+  .error-card { animation: card-in 240ms ease-out both; transition: opacity 180ms ease, translate 180ms ease; }
+  .error-card.is-leaving { opacity: 0; translate: 0 -8px; animation: none; }
+}
+@keyframes card-in { from { opacity: 0; translate: 0 -8px; } }
