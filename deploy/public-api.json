@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "dragon-boat public API",
-    "description": "龍舟划槳網站前端使用的 API（公開 port，主機上是 `http://127.0.0.1:18100`）。免登入。\n\n流程：`POST /api/jobs` 上傳 → 每 2 秒 `GET /api/jobs/{job_id}` 直到 `succeeded` 或 `failed` → 選擇性送出反饋、提供影片。\n\n- 除了上傳，其餘請求都要帶 `Authorization: Bearer <token>`，token 由上傳回應取得，只能操作自己那一筆。\n- 影片要求：MP4、短邊 720–1080、長邊最多 1920、最長 5 分鐘、最大 512 MiB。\n- 同一來源 IP 同時最多 2 筆分析，全站最多 4 筆。\n- 分析結束後結果保留 30 分鐘，每次查詢重新計時。\n- 錯誤回應是 `{\"detail\": \"給使用者看的訊息\"}`。\n- 下架期間這組 API 全部回 503（管理 API 不受影響）。\n- 帶 `Sec-Fetch-Site: cross-site` 的寫入請求回 403。\n",
+    "description": "龍舟划槳網站前端使用的 API（公開 port，主機上是 `http://127.0.0.1:18100`）。免登入。\n\n流程：`POST /api/jobs` 上傳 → 每 2 秒 `GET /api/jobs/{job_id}` 直到 `succeeded` 或 `failed` → 選擇性送出回饋、提供影片。\n\n- 除了上傳，其餘請求都要帶 `Authorization: Bearer <token>`，token 由上傳回應取得，只能操作自己那一筆。\n- 影片要求：MP4、短邊 720–1080、長邊最多 1920、最長 5 分鐘、最大 512 MiB。\n- 同一來源 IP 同時最多 2 筆分析，全站最多 4 筆。\n- 分析結束後結果保留 30 分鐘，每次查詢重新計時。\n- 錯誤回應是 `{\"detail\": \"給使用者看的訊息\"}`。\n- 下架期間這組 API 全部回 503（管理 API 不受影響）。\n- 帶 `Sec-Fetch-Site: cross-site` 的寫入請求回 403。\n",
     "version": "1.0"
   },
   "paths": {
@@ -286,7 +286,7 @@
     },
     "/api/jobs/{job_id}/feedback": {
       "put": {
-        "summary": "送出反饋（每筆分析只收第一次）",
+        "summary": "送出回饋（每筆分析只收第一次）",
         "operationId": "feedback",
         "parameters": [
           {
@@ -334,7 +334,7 @@
             }
           },
           "409": {
-            "description": "分析尚未完成、尚未送出反饋，或反饋已被管理端移除",
+            "description": "分析尚未完成、尚未送出回饋，或回饋已被管理端移除",
             "content": {
               "application/json": {
                 "schema": {
@@ -383,7 +383,7 @@
     },
     "/api/jobs/{job_id}/donation": {
       "post": {
-        "summary": "提供原始影片（要先送出反饋）",
+        "summary": "提供原始影片（要先送出回饋）",
         "operationId": "donate",
         "parameters": [
           {
@@ -452,7 +452,7 @@
             }
           },
           "409": {
-            "description": "分析尚未完成、尚未送出反饋，或反饋已被管理端移除",
+            "description": "分析尚未完成、尚未送出回饋，或回饋已被管理端移除",
             "content": {
               "application/json": {
                 "schema": {

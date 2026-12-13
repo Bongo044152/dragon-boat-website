@@ -7,7 +7,7 @@ VERSION = "1.0"
 
 DESCRIPTION = """龍舟划槳網站前端使用的 API（公開 port，主機上是 `http://127.0.0.1:18100`）。免登入。
 
-流程：`POST /api/jobs` 上傳 → 每 2 秒 `GET /api/jobs/{job_id}` 直到 `succeeded` 或 `failed` → 選擇性送出反饋、提供影片。
+流程：`POST /api/jobs` 上傳 → 每 2 秒 `GET /api/jobs/{job_id}` 直到 `succeeded` 或 `failed` → 選擇性送出回饋、提供影片。
 
 - 除了上傳，其餘請求都要帶 `Authorization: Bearer <token>`，token 由上傳回應取得，只能操作自己那一筆。
 - 影片要求：MP4、短邊 720–1080、長邊最多 1920、最長 5 分鐘、最大 512 MiB。
@@ -54,7 +54,7 @@ ERRORS = {
     403: "跨站請求",
     404: "沒有這筆分析，或 token 不對、結果已過期",
     408: "上傳逾時",
-    409: "分析尚未完成、尚未送出反饋，或反饋已被管理端移除",
+    409: "分析尚未完成、尚未送出回饋，或回饋已被管理端移除",
     410: "分析被後台打斷（管理員取消、下架、重啟或更新），`detail` 是原因",
     413: "影片超過 512 MiB",
     415: "Content-Type 不是 video/mp4",

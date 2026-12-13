@@ -17,7 +17,7 @@ push `main` → CI 通過後建 model image 推到 GHCR（tag = commit SHA）→
 | `127.0.0.1:18101` | 管理 API（見下） |
 | `~/.config/systemd/user/` | `custom-dragon-boat-update.{service,timer}` |
 
-權重在 image 內（來源是 repo 的 `model/`）。反饋、捐贈影片、分析紀錄、上下架狀態與網站 log 在 Docker volume `dragon-boat_data`。
+權重在 image 內（來源是 repo 的 `model/`）。回饋、捐贈影片、分析紀錄、上下架狀態與網站 log 在 Docker volume `dragon-boat_data`。
 
 ## 一次性設定
 
