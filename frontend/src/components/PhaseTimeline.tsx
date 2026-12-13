@@ -1,5 +1,6 @@
 import type { PointerEvent } from 'react';
 import type { paddlePhases } from './paddlePhases';
+import { SectionHelp } from './SectionHelp';
 
 type Props = {
   events: ReturnType<typeof paddlePhases>['events'];
@@ -27,13 +28,9 @@ export function PhaseTimeline({ events, duration, time, onSeek, emptyMessage }: 
 
   return (
     <section className="phase-timeline" aria-label="入水與回槳時間軸">
-      <div className="phase-timeline-heading">
-        <h3>動作時間軸</h3>
-        <details className="phase-help">
-          <summary aria-label="動作時間軸說明">?</summary>
-          <p>估算角度以水平為 0°，垂直為 90°。拖曳白色時間指標或點選標記，即可跳到對應時間。</p>
-        </details>
-      </div>
+      <SectionHelp title="動作時間軸">
+        估算角度以水平為 0°，垂直為 90°。拖曳白色時間指標或點選標記，即可跳到對應時間。
+      </SectionHelp>
       <div className="phase-timeline-rows">
             {duration > 0 && <div className="phase-playhead-track">
               <span className="phase-drag-handle" role="slider" tabIndex={0} aria-label="動作時間軸播放位置"

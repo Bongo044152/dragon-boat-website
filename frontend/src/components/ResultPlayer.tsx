@@ -1,6 +1,7 @@
 import type { PointerEvent, ReactNode } from 'react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { PhaseTimeline } from './PhaseTimeline';
+import { SectionHelp } from './SectionHelp';
 import { estimatePaddleTip, paddlePhases, paddleAngle } from './paddlePhases';
 import { drawTrail } from './drawTrail';
 import type { ExportMessage } from './exportWorker';
@@ -588,7 +589,9 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
       </div>
       <aside ref={tools} className="result-tools" aria-label="單槳數據與分析設定">
         <section className="result-metrics">
-          <h3>本槳數據</h3>
+          <SectionHelp title="本槳數據">
+            入水與出水角度是槳和水平線的夾角，水平為 0°，垂直為 90°。水中時間從入水算到出水，回槳時間從出水算到下一次入水。「—」表示目前沒有對應數據。
+          </SectionHelp>
           <dl>
             <div><dt>入水角度</dt><dd>{entry ? `${entry.angle.toFixed(1)}°` : '—'}</dd></div>
             <div><dt>出水角度</dt><dd>{exit ? `${exit.angle.toFixed(1)}°` : '—'}</dd></div>
@@ -597,7 +600,9 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
           </dl>
         </section>
         <section className="result-options">
-          <h3>分析設定</h3>
+          <SectionHelp title="分析設定">
+            拖曳水平參考線對準影片中的水面，再依實際槳具調整槳葉占全槳長度的比例，以估算槳尖位置。槳影持續時間以幀計，可滾動或直接輸入數字，幀數越大，保留的軌跡越長。
+          </SectionHelp>
       <label className="blade-ratio">
         <span>槳葉占全槳長度（橘色長度為估計槳葉）</span>
         <input type="range" min="1" max="99" value={blade} disabled={!lineVisible} onChange={event => setBlade(event.currentTarget.valueAsNumber)} />

@@ -1,12 +1,13 @@
 import { useId, useRef, useState } from 'react';
 
-const ratings = [1, 2, 3, 4, 5];
-const feedbackTags = ['軌跡清楚', '端點準確', '船槳畫歪', '漏抓', '繪製錯誤', '其他'];
-// The API accepts six tags. Keep one slot for the exact star rating.
-const maxSelectedTags = 5;
+const feedbackTags = {
+  up: ['軌跡清楚', '端點準確', '追蹤穩定', '入出水時機準確', '角度容易理解', '時間軸方便回看', '其他優點'],
+  down: ['船槳畫歪', '漏抓', '追蹤跳動', '入出水時機偏移', '角度與畫面不符', '時間軸標記錯位', '其他問題'],
+};
+const maxSelectedTags = 6;
 
 export function ResultFeedback({ id, token, file }: { id: string; token: string; file: File }) {
-  const [rating, setRating] = useState(0);
+  const [vote, setVote] = useState<'up' | 'down' | null>(null);
   const [tags, setTags] = useState<string[]>([]);
   const [reason, setReason] = useState('');
   const [pending, setPending] = useState(false);
@@ -23,7 +24,7 @@ export function ResultFeedback({ id, token, file }: { id: string; token: string;
   const consentDetails = useId();
 
   async function send(donate: boolean) {
-    if (!rating || pending || donated) return;
+    if (!vote || pending || donated) return;
     setPending(true);
     setMessage('');
     const headers = { Authorization: `Bearer ${token}` };
@@ -32,9 +33,7 @@ export function ResultFeedback({ id, token, file }: { id: string; token: string;
       if (!sent) {
         const feedback = await fetch(`/api/jobs/${id}/feedback`, {
           method: 'PUT', headers: { ...headers, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ vote: rating >= 4 ? 'up' : 'down', tags: [
-            ...tags, `評分：${rating} 星`,
-          ], reason }),
+          body: JSON.stringify({ vote, tags, reason }),
         });
         if (feedback.status === 404) throw new Error('這次分析已結束，無法送出反饋。請重新上傳影片。');
         if (!feedback.ok) {
@@ -87,23 +86,23 @@ export function ResultFeedback({ id, token, file }: { id: string; token: string;
           <button type="button" className="button button-outline" onClick={() => dialog.current?.close()}>關閉</button>
         </header>
         <fieldset disabled={pending || sent} aria-label="反饋內容">
-          <fieldset className="feedback-rating">
-            <legend>評分</legend>
-            <div className="feedback-stars">
-              {ratings.map(stars => (
-                <label key={stars} className="feedback-star">
-                  <input type="radio" name={ratingName} aria-label={`${stars} 星`} checked={rating === stars}
-                    onChange={() => setRating(stars)} />
-                  <span aria-hidden="true" className={stars <= rating ? 'is-filled' : undefined}>{stars <= rating ? '★' : '☆'}</span>
+          <fieldset>
+            <legend>這次的分析結果如何？</legend>
+            <div className="feedback-votes">
+              {(['up', 'down'] as const).map(choice => (
+                <label key={choice} className="feedback-vote">
+                  <input type="radio" name={ratingName} checked={vote === choice}
+                    onChange={() => { setVote(choice); setTags([]); }} />
+                  <span><b aria-hidden="true">{choice === 'up' ? '👍' : '👎'}</b>{choice === 'up' ? '讚' : '倒讚'}</span>
                 </label>
               ))}
             </div>
           </fieldset>
-          {rating > 0 && (
+          {vote && (
             <>
               <fieldset className="feedback-tags">
                 <legend>標籤（選填，最多 {maxSelectedTags} 個）</legend>
-                {feedbackTags.map((tag) => (
+                {feedbackTags[vote].map((tag) => (
                   <label key={tag}>
                     <input type="checkbox" checked={tags.includes(tag)} disabled={!tags.includes(tag) && tags.length >= maxSelectedTags} onChange={(event) => {
                       setTags(event.currentTarget.checked ? [...tags, tag] : tags.filter((selected) => selected !== tag));
@@ -117,7 +116,7 @@ export function ResultFeedback({ id, token, file }: { id: string; token: string;
             </>
           )}
         </fieldset>
-        {rating > 0 && !donated && (
+        {vote && !donated && (
           <div className="feedback-actions">
             {!sent && <button className="button button-primary" type="button" disabled={pending} onClick={() => void send(false)}>只送出反饋</button>}
             <button className="button button-outline" type="button" disabled={pending} aria-haspopup="dialog" onClick={() => consent.current?.showModal()}>
