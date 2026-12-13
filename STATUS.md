@@ -213,6 +213,11 @@
 - 本機 Chrome 加假雲端視窗逐項驗證。部署的仍是 `40da9eb`，之後的播放器、下載提醒、數據複製與本次修正都還沒部署。
 - 待確認：Linux Chrome 匯出的影片沒有聲音（不支援 AAC 編碼），請在 Windows、Mac 或手機確認。
 
+### 2026-12-13｜Discord 通知版面（Claude Code 協助 Bongo）
+
+- 通知改用 embed，指定 bot 名稱與頭像（`frontend/public/assets/notify-avatar.png`，下架時仍可讀取），星數拆成獨立欄位。
+- 本機檢查過送出的 payload 與頭像路徑，尚未在真的 Discord 看過。頭像用使用者指定的圖片（來源與授權不明，對外展示前建議更換）。
+
 ### 交接範本
 
 - 日期、負責人與任務：

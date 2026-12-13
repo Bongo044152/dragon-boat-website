@@ -15,6 +15,11 @@ from . import store
 WEBHOOK_PREFIX = "https://discord.com/api/webhooks/"
 CONFIG = store.DATA / "notify.json"
 FEEDBACK_ONLY = ("vote", "has_comment", "has_video", "tags")
+BOT_NAME = "龍舟 Demo"
+# Discord 會自己抓這張圖，所以要是公開網址
+AVATAR_URL = "https://www.dragon.bongo.men/assets/notify-avatar.png"
+GREEN, RED, ORANGE, GRAY = 0x8FD2BD, 0xE5646E, 0xE8AE69, 0x8494A7
+RATING = "評分："
 logger = logging.getLogger("uvicorn.error")
 tasks = set()
 last_error = None
@@ -58,11 +63,32 @@ def save(webhook, rules):
     temporary.replace(CONFIG)
 
 
-def post(webhook, text):
+def card(title, color, rules=(), fields=(), description=None):
+    """組成一則 Discord embed。"""
+    embed = {"title": title, "color": color, "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+             "fields": [{"name": name, "value": value, "inline": True} for name, value in fields]}
+    footer = [f"規則：{'、'.join(rules)}"] if rules else []
+    commit = os.getenv("DRAGON_COMMIT", "unknown")
+    if commit != "unknown":
+        footer.append(commit[:7])
+    if footer:
+        embed["footer"] = {"text": "｜".join(footer)}
+    if description:
+        embed["description"] = description
+    return embed
+
+
+def quote(text):
+    # 訪客輸入的文字放進程式碼區塊，markdown 連結才不會在頻道裡變成可點的
+    return f"```\n{text.replace('```', chr(39) * 3)}\n```"
+
+
+def post(webhook, embed):
     """送出一則訊息；成功回傳 None，失敗回傳原因（不含網址）。"""
     global last_error
+    body = {"username": BOT_NAME, "avatar_url": AVATAR_URL, "embeds": [embed], "allowed_mentions": {"parse": []}}
     request = urllib.request.Request(
-        webhook, data=json.dumps({"content": text[:1900], "allowed_mentions": {"parse": []}}).encode(),
+        webhook, data=json.dumps(body).encode(),
         headers={"Content-Type": "application/json", "User-Agent": "dragon-boat-notify"})
     try:
         with urllib.request.urlopen(request, timeout=5):
@@ -77,18 +103,18 @@ def post(webhook, text):
     return None
 
 
-def send(webhook, text):
+def send(webhook, embed):
     # 背景發送，不讓使用者的請求等 Discord
-    task = asyncio.create_task(asyncio.to_thread(post, webhook, text))
+    task = asyncio.create_task(asyncio.to_thread(post, webhook, embed))
     tasks.add(task)
     task.add_done_callback(tasks.discard)
 
 
-def event(name, text):
+def event(name, title, color, fields=()):
     webhook, rules = load()
     matched = [rule.name for rule in rules if rule.enabled and rule.event == name]
     if webhook and matched:
-        send(webhook, f"龍舟 Demo｜{text}\n規則：{'、'.join(matched)}")
+        send(webhook, card(title, color, matched, fields))
 
 
 def feedback(feedback_id, notified):
@@ -111,11 +137,15 @@ def feedback(feedback_id, notified):
                 and (rule.tags is None or set(rule.tags) & set(tags))):
             notified.add(key)
             matched.append(rule.name)
-    if matched:
-        send(webhook, "\n".join([
-            f"龍舟 Demo｜回饋 #{feedback_id}（{'讚' if vote == 'up' else '倒讚'}）",
-            f"規則：{'、'.join(matched)}",
-            f"標籤：{'、'.join(tags) or '無'}",
-            f"影片：{'有' if video else '尚無'}",
-            f"理由：{reason or '無'}",
-        ]))
+    if not matched:
+        return
+    # 網站把星數放在標籤裡（評分：3 星），拆成獨立欄位顯示
+    stars = next((int(tag[len(RATING)]) for tag in tags
+                  if tag.startswith(RATING) and tag[len(RATING):len(RATING) + 1] in "12345" and len(tag) > len(RATING)), None)
+    others = [tag.replace("`", "'") for tag in tags if not tag.startswith(RATING)]
+    fields = [("評分", "★" * stars + "☆" * (5 - stars))] if stars else []
+    fields.append(("影片", "有" if video else "尚無"))
+    if others:
+        fields.append(("標籤", " ".join(f"`{tag}`" for tag in others)))
+    send(webhook, card(f"回饋 #{feedback_id}｜{'讚' if vote == 'up' else '倒讚'}", GREEN if vote == "up" else RED,
+                       matched, fields, quote(reason) if reason else None))

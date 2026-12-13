@@ -275,7 +275,8 @@ async def set_online(data: Online, request: Request):
     state["online"] = data.online
     store.save_state(state)
     if changed:
-        notify.event("site_online_changed", "網站已恢復上架" if data.online else "網站已下架")
+        notify.event("site_online_changed", "網站已恢復上架" if data.online else "網站已下架",
+                     notify.GREEN if data.online else notify.GRAY)
     if not data.online:
         jobs = request.app.state.jobs
         jobs.interrupt(list(jobs.items.values()), "offline")
@@ -334,7 +335,7 @@ def test_notify():
     webhook, _ = notify.load()
     if not webhook:
         raise HTTPException(409, "還沒設定 webhook。")
-    error = notify.post(webhook, "龍舟 Demo｜測試通知")
+    error = notify.post(webhook, notify.card("測試通知", notify.GREEN, description="webhook 設定正確。"))
     return {"ok": error is None, "error": error}
 
 

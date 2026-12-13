@@ -80,7 +80,8 @@ async def prevent_api_caching(request, call_next):
 
 @app.middleware("http")
 async def maintenance(request, call_next):
-    if store.load_state()["online"]:
+    # 通知的頭像由 Discord 來抓，下架通知也要拿得到
+    if store.load_state()["online"] or request.url.path == "/assets/notify-avatar.png":
         return await call_next(request)
     if not request.url.path.startswith("/api/"):
         return pages.maintenance()

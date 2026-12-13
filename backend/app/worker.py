@@ -126,4 +126,5 @@ async def run_job(jobs, job):
         db.execute("INSERT INTO analysis(status, duration_s, frames) VALUES (?, ?, ?)",
                    (outcome, round(monotonic() - job.started_at, 1), job.total_frames))
     if outcome == "failed":
-        notify.event("analysis_failed", f"分析失敗｜耗時 {monotonic() - job.started_at:.0f} 秒｜{job.total_frames} 幀")
+        notify.event("analysis_failed", "分析失敗", notify.ORANGE,
+                     [("耗時", f"{monotonic() - job.started_at:.0f} 秒"), ("幀數", str(job.total_frames))])
