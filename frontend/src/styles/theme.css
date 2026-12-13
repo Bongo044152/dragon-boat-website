@@ -52,7 +52,6 @@
 [data-theme] :is(.error, .job-status .job-status-warning) { color: var(--error-ink); }
 [data-theme] .drop-zone { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
 [data-theme] .upload-symbol { border-color: var(--border); background: var(--hover-surface); color: var(--accent); }
-[data-theme] .volume-panel { color: var(--muted); }
 [data-theme] .feedback-vote input:checked + span { color: var(--accent-ink); }
 [data-theme] .phase-track { background: var(--timeline-track); }
 [data-theme] .phase-drag-handle::after { border-color: var(--timeline-cursor); }
@@ -70,3 +69,5 @@
   background: transparent;
 }
 .theme-toggle span { font-family: system-ui, sans-serif; font-size: 1.3rem; line-height: 1; }
+[data-theme="light"] .file-status.is-pending { color: #8a5300; background: #ffefc7; }
+[data-theme="dark"] .file-status.is-pending { color: #ffd27a; background: #4a3510; }

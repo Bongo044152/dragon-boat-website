@@ -42,7 +42,7 @@ export function VideoPicker({ file, uploadedName, confirmed, disabled, processin
       {filename ? (
         <>
           <p className="drop-label filename">{filename}</p>
-          <p className="file-status">{confirmed ? '影片已上傳' : processingLabel ?? '待上傳'}</p>
+          <p className={confirmed || processingLabel ? 'file-status' : 'file-status is-pending'}>{confirmed ? '影片已上傳' : processingLabel ?? '尚未上傳'}</p>
         </>
       ) : <p className="drop-label">將影片拖放到這裡</p>}
       {error && <p className="error">{error}</p>}

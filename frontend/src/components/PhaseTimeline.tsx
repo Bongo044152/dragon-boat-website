@@ -8,9 +8,10 @@ type Props = {
   duration: number;
   time: number;
   onSeek: (time: number) => void;
+  onHold: () => void;
 };
 
-export function PhaseTimeline({ events, duration, time, onSeek, emptyMessage }: Props) {
+export function PhaseTimeline({ events, duration, time, onSeek, onHold, emptyMessage }: Props) {
   const position = (seconds: number) => `${Math.max(0, Math.min(100, seconds / (duration || 1) * 100))}%`;
   const format = (seconds: number) => `${seconds.toFixed(2)} 秒`;
   let latest: Props['events'][number] | undefined;
@@ -26,18 +27,32 @@ export function PhaseTimeline({ events, duration, time, onSeek, emptyMessage }: 
     if (track?.width) onSeek(Math.max(0, Math.min(1, (event.clientX - track.left) / track.width)) * duration);
   };
 
+  // 四條軌道整個區域和進度條一樣，可以點選或拖曳跳轉；點到標記時交給按鈕處理。
+  const scrubTrack = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.type === 'pointerdown') {
+      if (event.button !== 0 || (event.target as Element).closest('button, [role=slider]')) return;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      onHold();
+    } else if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+    const track = event.currentTarget.querySelector('.phase-track')?.getBoundingClientRect();
+    if (track?.width) onSeek(Math.max(0, Math.min(1, (event.clientX - track.left) / track.width)) * duration);
+  };
+
   return (
     <section className="phase-timeline" aria-label="入水與回槳時間軸">
       <SectionHelp title="動作時間軸">
-        估算角度以水平為 0°，垂直為 90°。拖曳虛線或點選標記，即可跳到對應時間。
-      </SectionHelp>
-      <div className="phase-timeline-rows">
+            <p>估算角度以水平為 0°，垂直為 90°。</p>
+            <p>拖曳虛線或點選標記，即可跳到對應時間。</p>
+          </SectionHelp>
+      <div className="phase-timeline-rows" onPointerDown={scrubTrack} onPointerMove={scrubTrack}>
             {duration > 0 && <div className="phase-playhead-track">
               <span className="phase-drag-handle" role="slider" tabIndex={0} aria-label="動作時間軸播放位置"
                 aria-valuemin={0} aria-valuemax={duration} aria-valuenow={Math.min(time, duration)} aria-valuetext={format(time)}
                 style={{ left: position(time) }}
                 onPointerDown={event => {
-                  if (event.button === 0) event.currentTarget.setPointerCapture(event.pointerId);
+                  if (event.button !== 0) return;
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  onHold();
                 }}
                 onPointerMove={movePlayhead} onPointerUp={movePlayhead}
                 onKeyDown={event => {

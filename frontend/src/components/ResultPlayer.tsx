@@ -6,6 +6,7 @@ import { estimatePaddleTip, paddlePhases, paddleAngle } from './paddlePhases';
 import { drawTrail } from './drawTrail';
 import type { ExportMessage } from './exportWorker';
 import { openCloud, paddleCsv, useTicket, type CloudWindow } from './cloud';
+import { onBackdrop } from './backdrop';
 
 type Frame = [number] | [number, number, number, number, number];
 export type PaddleResult = { width: number; height: number; frames: Frame[] };
@@ -32,12 +33,9 @@ type Props = {
   onVideoSaved: () => void;
   pendingPick: (() => void) | null;
   onDismissReminder: () => void;
-  skipSaveReminder: boolean;
-  onSkipSaveReminder: (value: boolean) => void;
 };
 
-export function ResultPlayer({ file, result, feedback, videoSaved, onVideoSaved, pendingPick, onDismissReminder,
-  skipSaveReminder, onSkipSaveReminder }: Props) {
+export function ResultPlayer({ file, result, feedback, videoSaved, onVideoSaved, pendingPick, onDismissReminder }: Props) {
   const ticket = useTicket();
   const video = useRef<HTMLVideoElement>(null);
   const angleOverlay = useRef<HTMLDivElement>(null);
@@ -269,6 +267,20 @@ export function ResultPlayer({ file, result, feedback, videoSaved, onVideoSaved,
     return () => cancelAnimationFrame(animation);
   }, [playing]);
 
+  // 按住拖動時影片停住；放開後，原本在播放就接著播。
+  function holdPlayback() {
+    const player = video.current;
+    if (!player || player.paused) return;
+    player.pause();
+    const release = () => {
+      window.removeEventListener('pointerup', release);
+      window.removeEventListener('pointercancel', release);
+      if (!player.ended) void player.play();
+    };
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+  }
+
   function seek(position: number) {
     const player = video.current;
     if (!player || !duration || !Number.isFinite(position)) return;
@@ -433,7 +445,7 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
 
   return (
     <section className="result-player" aria-label="分析結果">
-      {error && <p className="error" role="alert">瀏覽器無法播放這支原片，請改用可播放的 H.264 MP4。</p>}
+      {error && <p className="error" role="alert">瀏覽器無法播放這支影片，請改用可播放的 H.264 MP4。</p>}
       <div className="result-media">
       <div ref={stage} className="result-stage">
       <div ref={videoFrame} className={`result-video-frame${zoomed ? ' is-zoomed' : ''}`}>
@@ -464,7 +476,9 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
           onLoadedMetadata={(event) => {
             setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0);
             stage.current?.style.setProperty('--ar', `${event.currentTarget.videoWidth} / ${event.currentTarget.videoHeight}`);
-          }} />
+          }}
+          // Firefox：影片開頭有空檔時，第一次播放會卡在 0 秒，載入後先 seek 一次即可。
+          onLoadedData={(event) => { event.currentTarget.currentTime = 0; }} />
         <canvas ref={canvas} className="paddle-overlay" aria-hidden="true" />
         </div>
         <div className="angle-overlay" ref={angleOverlay}
@@ -535,26 +549,37 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
       </div>
       <div className="result-transport">
         <input className="playback-progress" type="range" aria-label="播放位置" min={0} max={duration || 1} step={0.01} value={time} disabled={!duration}
-          onChange={(event) => seek(event.currentTarget.valueAsNumber)} />
+          onChange={(event) => seek(event.currentTarget.valueAsNumber)}
+          onPointerDown={(event) => { if (event.button === 0) holdPlayback(); }}
+          onPointerMove={(event) => {
+            // 只有停在圓點上才顯示左右拖動游標，其餘位置是一般點選。
+            const input = event.currentTarget;
+            const { left, width } = input.getBoundingClientRect();
+            const thumb = left + 8 + (input.valueAsNumber / Number(input.max)) * (width - 16);
+            input.style.cursor = Math.abs(event.clientX - thumb) <= 10 ? 'ew-resize' : 'pointer';
+          }} />
         <button type="button" className="button button-outline transport-icon"
           aria-label={playing ? '暫停' : '播放'} title={playing ? '暫停' : '播放'}
           onClick={() => void (playing ? video.current?.pause() : video.current?.play())}>
           <span className={playing ? 'pause-symbol' : 'play-symbol'} aria-hidden="true" />
         </button>
-        <details className="volume-control" onBlur={event => {
-          if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-        }} onKeyDown={event => {
-          if (event.key !== 'Escape' || !event.currentTarget.open) return;
-          event.preventDefault();
-          event.currentTarget.open = false;
-          event.currentTarget.querySelector('summary')?.focus();
-        }}>
-          <summary className="button button-outline transport-icon" aria-label={`音量，目前 ${volume}%`} title="音量">
-            <span className={volume === 0 ? 'volume-symbol is-muted' : 'volume-symbol'} aria-hidden="true" />
-          </summary>
+        <div className="volume-control">
+          <button type="button" className="button button-outline transport-icon"
+            aria-label={volume === 0 ? '取消靜音' : '靜音'} aria-pressed={volume === 0} title={volume === 0 ? '取消靜音' : '靜音'}
+            onClick={() => {
+              const player = video.current;
+              if (!player) return;
+              const silent = player.muted || player.volume === 0;
+              if (silent && player.volume === 0) player.volume = 1;
+              player.muted = !silent;
+            }}>
+            <svg className="volume-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor" />
+              <path d={volume === 0 ? 'M16 9l6 6M22 9l-6 6' : 'M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13'} />
+            </svg>
+          </button>
           <label className="volume-panel">
-            <span>音量</span>
-            <input type="range" min={0} max={100} step={1} value={volume} aria-valuetext={`${volume}%`}
+            <input type="range" min={0} max={100} step={1} value={volume} aria-label="音量" aria-valuetext={`${volume}%`}
               onChange={event => {
                 const player = video.current;
                 if (!player) return;
@@ -565,7 +590,7 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
               }} />
             <span aria-hidden="true">{volume}%</span>
           </label>
-        </details>
+        </div>
         <span className="playback-time">{time.toFixed(1)} / {duration.toFixed(1)} 秒</span>
         {document.fullscreenEnabled && (
           <button type="button" className="button button-outline transport-icon"
@@ -578,13 +603,15 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
       </div>
       {phases && <PhaseTimeline events={phases.events}
         emptyMessage={phases.tipCrossed ? '槳尖曾穿越水平線，但未記錄到完整入水或出水。請確認藍點（槳根）與綠點（估算槳尖）的位置。'
-          : phases.interrupted ? '追蹤曾中斷，連續影格中未偵測到完整入水或出水。'
-          : '目前未偵測到完整入水或出水。請確認水平線與槳葉比例。'} duration={duration} time={time} onSeek={seek} />}
+          : phases.interrupted ? '追蹤中途斷掉，沒有偵測到完整的入水或出水。'
+          : '目前未偵測到完整入水或出水。請確認水平線與槳葉比例。'} duration={duration} time={time} onSeek={seek} onHold={holdPlayback} />}
       </div>
       <aside className="result-tools" aria-label="結果操作、單槳數據與分析設定">
         <section className="result-metrics">
           <SectionHelp title="本槳數據">
-            入水與出水角度是槳和水平線的夾角，水平為 0°，垂直為 90°。水中時間從入水算到出水，回槳時間從出水算到下一次入水。「—」表示目前沒有對應數據。
+            <p>入水與出水角度是槳和水平線的夾角，水平為 0°，垂直為 90°。</p>
+            <p>水中時間從入水算到出水，回槳時間從出水算到下一次入水。</p>
+            <p>「—」表示目前沒有對應數據。</p>
           </SectionHelp>
           <dl>
             <div><dt>入水角度</dt><dd>{entry ? `${entry.angle.toFixed(1)}°` : '—'}</dd></div>
@@ -595,7 +622,9 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
         </section>
         <section className="result-options">
           <SectionHelp title="分析設定">
-            拖曳水平參考線對準水面，再依實際槳具調整槳葉比例。橘色線段顯示在水面上的估算槳葉。槳影持續時間以幀計，可滾動或直接輸入數字，幀數越大，保留的軌跡越長。
+            <p>拖曳水平參考線對準水面，再依實際槳具調整槳葉比例。</p>
+            <p>橘色線段顯示在水面上的估算槳葉。</p>
+            <p>槳影持續時間以幀計，可滾動或直接輸入數字，幀數越大，保留的軌跡越長。</p>
           </SectionHelp>
       <div className="result-player-controls">
       <label className="waterline-toggle">
@@ -603,7 +632,7 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
         <input type="checkbox" checked={lineVisible} onChange={(event) => setLineVisible(event.currentTarget.checked)} />
       </label>
       <label className="blade-ratio">
-        <span>槳葉占全槳長度</span>
+        <span>槳葉占整支槳的比例</span>
         <input type="range" min="1" max="99" value={blade} disabled={!lineVisible} onChange={event => setBlade(event.currentTarget.valueAsNumber)} />
         <output>{blade}%</output>
       </label>
@@ -689,21 +718,17 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
           </div>
         </div>
       </aside>
-      <dialog ref={reminder} className="app-dialog save-reminder" aria-labelledby={reminderTitle} aria-describedby={reminderDetails}
+      <dialog ref={reminder} {...onBackdrop(() => onDismissReminder())} className="app-dialog save-reminder" aria-labelledby={reminderTitle} aria-describedby={reminderDetails}
         onCancel={event => { event.preventDefault(); onDismissReminder(); }}>
-        <h2 id={reminderTitle}>{videoSaved ? '影片已交給瀏覽器下載' : '要先下載這次的分析影片嗎？'}</h2>
-        <p id={reminderDetails}>{videoSaved ? '可以留在這裡查看結果，或繼續更換影片。' : '更換影片後，這次的分析結果將無法再開啟。'}</p>
-        {!videoSaved && <label className="save-reminder-option">
-          <input type="checkbox" checked={skipSaveReminder} onChange={event => onSkipSaveReminder(event.currentTarget.checked)} />
-          本次造訪不再提醒
-        </label>}
+        <h2 id={reminderTitle}>{videoSaved ? '影片已開始下載' : '要先下載這次的分析影片嗎？'}</h2>
+        <p id={reminderDetails}>{videoSaved ? '可以留在這裡查看結果，或繼續離開。' : '離開後，這次的分析結果將無法再開啟。'}</p>
         {exportPercent !== null && <p role="status">正在匯出影片… {exportPercent}%</p>}
         {exportError && !videoSaved && <p className="error" role="alert">匯出失敗。你可以重試或留在這裡查看結果。</p>}
         <div className="save-reminder-actions">
           <button type="button" className="button button-outline" autoFocus onClick={onDismissReminder}>留在此頁</button>
           <button type="button" className={`button ${videoSaved ? 'button-primary' : 'button-outline'}`}
             onClick={() => { reminder.current?.close(); onDismissReminder(); pendingPick?.(); }}>
-            {videoSaved ? '繼續更換' : '捨棄並更換'}
+            {videoSaved ? '繼續離開' : '捨棄並離開'}
           </button>
           {!videoSaved && <button type="button" className="button button-primary"
             disabled={exportPercent !== null || saving} onClick={downloadVideo}>下載槳影影片</button>}

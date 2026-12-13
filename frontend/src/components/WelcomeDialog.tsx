@@ -1,21 +1,33 @@
 import { useEffect, useId, useState, type RefObject } from 'react';
+import { Checkbox } from './Checkbox';
+import { onBackdrop } from './backdrop';
 
-const hiddenUntilKey = 'dragon-welcome-hidden-until';
-const sevenDays = 7 * 24 * 60 * 60 * 1000;
+const hiddenKey = 'dragon-welcome-hidden';
+
+function isHidden() {
+  try {
+    return window.localStorage.getItem(hiddenKey) !== null;
+  } catch {
+    // Show the guide when the browser blocks access to storage.
+    return false;
+  }
+}
 
 export function WelcomeDialog({ dialog }: { dialog: RefObject<HTMLDialogElement | null> }) {
   const titleId = useId();
   const detailsId = useId();
   const [secondsLeft, setSecondsLeft] = useState(0);
+  const [hide, setHide] = useState(false);
+  // 進站自動跳出才有「不再顯示」；從「使用說明」開啟時沒有。
+  const [automatic, setAutomatic] = useState(false);
 
   useEffect(() => {
-    try {
-      if (Number(window.localStorage.getItem(hiddenUntilKey)) > Date.now()) return;
-    } catch {
-      // Show the guide when the browser blocks access to storage.
-    }
+    if (isHidden()) return;
+    setAutomatic(true);
     setSecondsLeft(2);
     dialog.current?.showModal();
+    // 進站自動跳出時不要讓勾選框帶著焦點框。
+    dialog.current?.focus();
     const halfway = window.setTimeout(() => setSecondsLeft(1), 1000);
     const ready = window.setTimeout(() => setSecondsLeft(0), 2000);
     return () => {
@@ -25,32 +37,39 @@ export function WelcomeDialog({ dialog }: { dialog: RefObject<HTMLDialogElement 
   }, [dialog]);
 
   return (
-    <dialog ref={dialog} className="app-dialog welcome-dialog" aria-labelledby={titleId} aria-describedby={detailsId}>
+    <dialog ref={dialog} tabIndex={-1} className="app-dialog welcome-dialog" aria-labelledby={titleId} aria-describedby={detailsId}
+      onClose={() => setAutomatic(false)}
+      // 進站自動跳出的那次一定要按按鈕；從「使用說明」開啟的可用 Esc 或點空白處關閉。
+      onKeyDown={event => { if (automatic && event.key === 'Escape') event.preventDefault(); }}
+      onCancel={event => { if (automatic) event.preventDefault(); }}
+      {...onBackdrop(element => { if (!automatic) element.close(); })}>
       <h2 id={titleId}>歡迎使用龍舟划槳分析</h2>
       <div id={detailsId}>
-        <p>選一支 MP4 或 MOV，按「上傳並分析」。完成後可播放槳影、查看入出水數據，並下載槳影影片。</p>
-        <p>離開或更換影片前請先下載要保留的結果，否則將會遺失。</p>
-        <p>使用本服務即意味著您上傳的影片會經由我們的模型進行推論。</p>
-        <p>若覺得使用體驗不錯，或是哪裡有缺陷也歡迎進行意見反饋，同時在反饋時可以選擇是否提供團隊影片保留的權利進行訓練之用途。</p>
+        <ol className="welcome-steps">
+          <li><strong>上傳影片</strong><span>選 MP4 或 MOV，按「上傳並分析」</span></li>
+          <li><strong>查看結果</strong><span>播放槳影，查看入出水數據</span></li>
+          <li><strong>下載保存</strong><span>離開或更換影片前先下載</span></li>
+        </ol>
+        <p className="welcome-note">上傳的影片會交給模型分析。提供回饋時，可以選擇是否讓團隊保留影片用於訓練。</p>
       </div>
       <form method="dialog" onSubmit={(event) => {
         if (secondsLeft > 0) {
           event.preventDefault();
           return;
         }
-        if (!new FormData(event.currentTarget).has('hideWelcome')) return;
+        if (!automatic || !hide) return;
         try {
-          window.localStorage.setItem(hiddenUntilKey, String(Date.now() + sevenDays));
+          window.localStorage.setItem(hiddenKey, '1');
         } catch {
           // Close the guide even when the browser blocks storage.
         }
       }}>
-        <label className="welcome-option"><input type="checkbox" name="hideWelcome" /> 七天內不再顯示</label>
+        {automatic && <label className="welcome-option"><Checkbox checked={hide} onChange={(event) => setHide(event.currentTarget.checked)} /> <span className="option-text">不再顯示</span></label>}
         <button type="submit" className="button button-primary welcome-start" disabled={secondsLeft > 0}>
           <span className="welcome-countdown" aria-hidden="true">
-            {secondsLeft > 0 && <><span className="welcome-stopwatch" data-seconds={secondsLeft} />{secondsLeft}</>}
+            {secondsLeft > 0 && <><span className="welcome-stopwatch" />{secondsLeft}</>}
           </span>
-          開始使用
+          我知道了
         </button>
       </form>
     </dialog>

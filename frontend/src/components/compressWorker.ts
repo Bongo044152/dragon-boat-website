@@ -10,7 +10,7 @@ async function compress({ file, width, height }: Request) {
   try {
     const track = await input.getPrimaryVideoTrack();
     if (!track || !await track.canDecode()) {
-      send({ error: '這個瀏覽器無法解碼原片。請在 iPhone 或其他支援的裝置上轉檔，或先匯出成 H.264 MP4。' });
+      send({ error: '這個瀏覽器無法讀取這支影片。請在 iPhone 或其他支援的裝置上轉檔，或先匯出成 H.264 MP4。' });
       return;
     }
     const output = new Output({ format: new Mp4OutputFormat(), target: new BufferTarget() });

@@ -92,7 +92,7 @@ class Jobs:
 
     def create(self, client):
         if not self.executable:
-            raise HTTPException(503, "目前尚未設定推論模型。")
+            raise HTTPException(503, "目前尚未設定分析模型。")
         running = [job for job in self.items.values() if job.status in ACTIVE_STATUSES]
         if sum(job.client == client for job in running) >= MAX_ACTIVE_PER_CLIENT:
             raise HTTPException(429, f"同一個網路最多同時分析 {MAX_ACTIVE_PER_CLIENT} 支影片，請等其中一支完成。")
@@ -204,7 +204,7 @@ async def receive_video(request, path, capacity=MAX_UPLOAD_BYTES, timing_job=Non
                     if size > MAX_UPLOAD_BYTES:
                         raise HTTPException(413, "影片超過 512 MiB。")
                     if size > capacity:
-                        raise HTTPException(507, "素材區剩餘容量不足。")
+                        raise HTTPException(507, "儲存空間不足，暫時無法收影片。")
                     if chunk:
                         await asyncio.to_thread(output.write, chunk)
         except TimeoutError as exc:
@@ -234,7 +234,7 @@ def check_video(path: Path):
         width, height = video["width"], video["height"]
         duration = float(info["format"]["duration"])
         if min(width, height) < 720:
-            raise HTTPException(422, "影片短邊須至少 720 像素。")
+            raise HTTPException(422, "影片畫質至少要 720p。")
         if min(width, height) > 1080 or max(width, height) > 1920 or duration > 300:
             raise HTTPException(422, "請選擇最長 5 分鐘、畫質不超過 1080p 的影片。")
         if not duration > 0:

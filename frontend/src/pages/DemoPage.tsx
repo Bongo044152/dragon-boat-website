@@ -7,6 +7,7 @@ import { ResultFeedback } from '../components/ResultFeedback';
 import { inspectVideo, MAX_UPLOAD_BYTES } from '../components/uploadMedia';
 import type { CompressMessage } from '../components/compressWorker';
 import { openCloud, useTicket, type CloudWindow } from '../components/cloud';
+import { SmoothProgress } from '../components/SmoothProgress';
 
 type JobStatus = 'queued' | 'processing' | 'succeeded' | 'failed';
 type Job = { id: string; token: string; status: JobStatus };
@@ -69,7 +70,6 @@ export function DemoPage() {
   const [job, setJob] = useState<Job | null>(null);
   const [result, setResult] = useState<PaddleResult | null>(null);
   const [videoSaved, setVideoSaved] = useState(false);
-  const [skipSaveReminder, setSkipSaveReminder] = useState(false);
   const [pendingPick, setPendingPick] = useState<(() => void) | null>(null);
   const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const [analysis, setAnalysis] = useState<Pick<StatusUpdate, 'ahead' | 'phase' | 'progress'> | null>(null);
@@ -85,7 +85,7 @@ export function DemoPage() {
   const active = job?.status === 'queued' || job?.status === 'processing';
   const details = checked?.file === file ? checked.details : null;
   const canUpload = !!details && !details.needsConversion;
-  const shouldWarn = hasResult && !videoSaved && !skipSaveReminder;
+  const shouldWarn = hasResult && !videoSaved;
 
   useEffect(() => {
     if (!shouldWarn) return;
@@ -100,6 +100,18 @@ export function DemoPage() {
   function requestPick(pick: () => void) {
     if (shouldWarn) setPendingPick(() => pick);
     else pick();
+  }
+
+  // 左上角回主頁。上傳、轉檔、分析中本來就在主頁，不動作，避免誤點取消工作。
+  function goHome() {
+    if (uploading || compression !== null || (active && !hasResult)) return;
+    requestPick(() => {
+      clearJob();
+      setFile(null);
+      setChecked(null);
+      setInspectionError('');
+      window.scrollTo(0, 0);
+    });
   }
 
   useEffect(() => {
@@ -130,7 +142,7 @@ export function DemoPage() {
         if (controller.signal.aborted) return;
         if (response.status === 404) {
           if (!hasResult) setJob(null);
-          setError(hasResult ? '這次分析已結束，仍可觀看本機預覽。' : '分析已結束，請重新上傳。');
+          setError(hasResult ? '這次分析已結束，仍可播放你選的影片。' : '分析已結束，請重新上傳。');
           return;
         }
         // 410：被後台打斷；503：維護中。兩者都附上給使用者看的原因
@@ -140,7 +152,7 @@ export function DemoPage() {
           if (typeof detail === 'string') {
             if (!hasResult) setJob(null);
             setStatusError('');
-            setError(hasResult ? `${detail}仍可觀看本機預覽。` : detail);
+            setError(hasResult ? `${detail}仍可播放你選的影片。` : detail);
             return;
           }
         }
@@ -290,15 +302,19 @@ export function DemoPage() {
 
   const progress = job?.status === 'processing' ? analysis?.progress : null;
   const progressPercent = progress ? Math.floor(progress.processed * 100 / progress.total) : null;
-  const analysisLabel = job?.status === 'queued' ? (analysis?.ahead ? `排隊中，前面還有 ${analysis.ahead} 人` : '排隊中')
+  const analysisLabel = job?.status === 'queued' ? (analysis?.ahead ? `排隊中，前面還有 ${analysis.ahead} 人…` : '排隊中…')
     : analysis?.phase === 'preparing' ? '準備影片…'
-    : analysis?.phase === 'finalizing' ? '推論完成，正在整理結果…' : '推論中…';
+    : analysis?.phase === 'finalizing' ? '分析完成，正在整理結果…' : '分析中…';
 
   return (
     <>
       <header className="site-header">
         <div className="site-header-inner">
-          <h1 className="site-brand"><span className="site-brand-mark" aria-hidden="true" />龍舟划槳分析</h1>
+          <h1 className="site-brand">
+            <button type="button" className="site-home" title="回主頁" onClick={goHome}>
+              <span className="site-brand-mark" aria-hidden="true" />龍舟划槳分析
+            </button>
+          </h1>
           <div className="site-actions">
             <button type="button" className="button button-quiet" aria-haspopup="dialog" onClick={() => guide.current?.showModal()}>
               使用說明
@@ -318,7 +334,7 @@ export function DemoPage() {
           <VideoPicker input={fileInput} hideChooseButton={hasResult} file={file} confirmed={!!job} disabled={uploading || compression !== null}
             onRequestPick={requestPick}
             extraAction={ticket && <button type="button" className="button button-outline"
-              disabled={uploading || active || compression !== null} onClick={() => requestPick(pickFromCloud)}>從雲端選</button>}
+              disabled={uploading || active || compression !== null} onClick={() => requestPick(pickFromCloud)}>從雲端選擇</button>}
             processingLabel={uploading ? '上傳中' : compression !== null ? '本機轉檔中' : undefined} onSelect={(next) => {
             clearJob();
             setChecked(null);
@@ -327,13 +343,12 @@ export function DemoPage() {
           }}>
             {result && file ? <ResultPlayer file={file} result={result} videoSaved={videoSaved}
               onVideoSaved={() => setVideoSaved(true)} pendingPick={pendingPick} onDismissReminder={() => setPendingPick(null)}
-              skipSaveReminder={skipSaveReminder} onSkipSaveReminder={setSkipSaveReminder}
               feedback={job && <ResultFeedback id={job.id} token={job.token} file={file} />} /> : active && (
               <div className="job-status" role="status">
                 <WaitingTitle label={analysisLabel} animate={!statusError} repeat={!!progress && analysis?.phase === 'inference'} />
                 {progress ? (
                   <>
-                    <progress aria-label="推論進度" value={progress.processed} max={progress.total} />
+                    <SmoothProgress label="分析進度" value={progress.processed} max={progress.total} />
                     <p>{progressPercent}%（{progress.processed}／{progress.total} 幀）</p>
                   </>
                 ) : <progress aria-label={analysisLabel} />}
@@ -346,7 +361,7 @@ export function DemoPage() {
               {inspectionError && <p className="error">{inspectionError}</p>}
               {!inspectionError && !details && <p>正在檢查影片規格…</p>}
               {details?.needsConversion && compression === null && (
-                <p>原片 {details.width}×{details.height}，轉檔後為 {details.targetWidth}×{details.targetHeight} 的 H.264 MP4。</p>
+                <p>原始影片 {details.width}×{details.height}，轉檔後為 {details.targetWidth}×{details.targetHeight} 的 H.264 MP4。</p>
               )}
               {compression !== null && (
                 <div className="job-status">
@@ -369,6 +384,7 @@ export function DemoPage() {
             </div>
           )}
           {!hasResult && <div className="upload-footer">
+              <p className="upload-note">分析期間影片會暫存在伺服器，結束或取消後清除。關閉此頁後需要重新選擇影片。</p>
               {active ? (
                 <button type="button" className="button button-outline" onClick={clearJob}>取消分析</button>
               ) : details?.needsConversion ? (
@@ -384,11 +400,10 @@ export function DemoPage() {
           <h3 id="upload-guide-heading">影片規格</h3>
           <dl>
             <div><dt>檔案格式</dt><dd>MP4、MOV</dd></div>
-            <div><dt>影片解析度</dt><dd>短邊至少 720 像素</dd></div>
+            <div><dt>畫質</dt><dd>至少 720p</dd></div>
             <div><dt>影片長度上限</dt><dd>5 分鐘</dd></div>
             <div><dt>檔案大小上限</dt><dd>512 MiB</dd></div>
           </dl>
-          <p>分析期間影片會暫存在伺服器，結束或取消後清除。關閉此頁後需重新選片。</p>
         </aside>}
       </main>
     </>

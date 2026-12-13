@@ -163,7 +163,7 @@ def completed_job(job_id, request):
 
 
 @app.put("/api/jobs/{job_id}/feedback", status_code=204, response_class=Response,
-         summary="送出反饋（每筆分析只收第一次）",
+         summary="送出回饋（每筆分析只收第一次）",
          responses=schemas.responses(403, 404, 409, 410, 422, 503), openapi_extra=schemas.request_spec())
 async def feedback(job_id: str, data: Feedback, request: Request):
     job = completed_job(job_id, request)
@@ -177,7 +177,7 @@ async def feedback(job_id: str, data: Feedback, request: Request):
 
 
 @app.post("/api/jobs/{job_id}/donation", status_code=204, response_class=Response,
-          summary="提供原始影片（要先送出反饋）",
+          summary="提供原始影片（要先送出回饋）",
           responses=schemas.responses(400, 403, 404, 408, 409, 410, 413, 415, 422, 503, 507),
           openapi_extra=schemas.request_spec(video=True, headers=[("x-donate-video", "yes")]))
 async def donate(job_id: str, request: Request):
@@ -186,14 +186,14 @@ async def donate(job_id: str, request: Request):
     if request.headers.get("x-donate-video") != "yes":
         raise HTTPException(400, "請先確認同意保留影片。")
     if job.feedback_id is None:
-        raise HTTPException(409, "請先送出反饋。")
+        raise HTTPException(409, "請先送出回饋。")
     if job.donation == "saved":
         return
     if request.app.state.donation_uploading:
         raise HTTPException(503, "目前有其他影片正在提供，請稍後再試。")
     stored = sum(path.stat().st_size for path in store.DONATIONS.glob("*.mp4"))
     if stored >= store.DONATION_LIMIT:
-        raise HTTPException(507, "素材區已滿，暫時無法收影片。")
+        raise HTTPException(507, "儲存空間已滿，暫時無法收影片。")
     request.app.state.donation_uploading = True
     temporary = store.DONATIONS / f".upload-{uuid4().hex}.part"
     try:
@@ -206,7 +206,7 @@ async def donate(job_id: str, request: Request):
         if not linked:
             # 上傳途中回饋被管理端刪掉：影片不能沒有對應的回饋
             video.unlink()
-            raise HTTPException(409, "這筆反饋已移除，影片未保留。")
+            raise HTTPException(409, "這筆回饋已移除，影片未保留。")
         job.donation = "saved"
         notify.feedback(job.feedback_id, job.notified)
     finally:
