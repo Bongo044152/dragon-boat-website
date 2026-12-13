@@ -72,7 +72,9 @@ export function PhaseTimeline({ events, duration, time, onSeek, onHold, emptyMes
                     <button key={index} type="button" className={`phase-marker phase-${type}`}
                       style={{ left: position(event.time) }}
                       aria-label={describe(event)}
-                      title={describe(event)} onClick={() => onSeek(event.time)} />
+                      onClick={() => onSeek(event.time)}>
+                      <span className="phase-tip" style={{ left: '50%', translate: `-${position(event.time)} 0` }}>{describe(event)}</span>
+                    </button>
                   ))}
                 </div>
               </div>
@@ -95,7 +97,7 @@ export function PhaseTimeline({ events, duration, time, onSeek, onHold, emptyMes
                           aria-label={`${summary}，${describe(start)} 至 ${describe(event)}`}
                           onClick={() => onSeek(start.time)}>
                           <span className="phase-tip" style={{ left: '50%',
-                            transform: `translateX(-${position(start.time + length / 2)})` }}>{summary}</span>
+                            translate: `-${position(start.time + length / 2)} 0` }}>{summary}</span>
                         </button>
                       );
                     })}

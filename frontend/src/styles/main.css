@@ -391,7 +391,7 @@ h2 { margin: 0; font-size: 1.25rem; }
 .dialog-ghost { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; pointer-events: none; background: #07111bd9; }
 .dialog-ghost > .app-dialog { position: static; margin: 0; }
 @media (prefers-reduced-motion: no-preference) {
-  .phase-help > .help-popup, .phase-tip { transition: opacity 180ms ease, translate 180ms ease, visibility 180ms; }
+  .phase-help > .help-popup { transition: opacity 180ms ease, translate 180ms ease, visibility 180ms; }
   .dialog-ghost { animation: ghost-exit 200ms ease-in forwards; }
   .dialog-ghost > .app-dialog[open] { animation: ghost-shrink 200ms ease-in forwards; }
 }
@@ -410,4 +410,11 @@ h2 { margin: 0; font-size: 1.25rem; }
     transition: translate 120ms ease, scale 120ms ease, box-shadow 160ms ease,
       background-color 180ms ease, color 180ms ease, border-color 180ms ease;
   }
+}
+
+/* 提示泡泡：從下方浮起並微彈；水平位置由元件的 translate 控制 */
+.phase-tip { transform: translateY(8px) scale(.85); transform-origin: bottom center; box-shadow: 0 4px 14px #0005; }
+.phase-track button:is(:hover, :focus-visible) .phase-tip { transform: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .phase-tip { transition: opacity 160ms ease, transform 260ms cubic-bezier(.2,.9,.3,1.7), visibility 260ms; }
 }
