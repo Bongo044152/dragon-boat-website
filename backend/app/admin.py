@@ -2,6 +2,7 @@
 import asyncio
 import json
 import os
+import secrets
 import signal
 import sqlite3
 from datetime import datetime, timezone
@@ -19,7 +20,8 @@ from .jobs import ACTIVE_STATUSES, reject_cross_site
 
 STARTED = monotonic()
 # 不相容的變更（刪路徑、改欄位或語意）進主版號；只新增進次版號
-API_VERSION = "1.3"
+API_VERSION = "1.4"
+PUBLIC_URL = "https://www.dragon.bongo.men"
 
 DESCRIPTION = """龍舟划槳網站的管理 API。
 
@@ -31,6 +33,7 @@ DESCRIPTION = """龍舟划槳網站的管理 API。
 - 網站前端用的公開 API 規格在 `GET /admin/public-openapi.json`。
 - 推送通知：`PUT /admin/notify` 設定 Discord webhook 和規則。一條規則的條件要全部成立，任一條成立就發；要表達「或」就寫多條。送出回饋和收到影片時各比對一次（影片比回饋晚到），同一條規則對同一筆回饋只發一次。預設規則只有「倒讚」，沒設 webhook 就不發。
 - 下架（`PUT /admin/online` 送 `false`）期間公開網站回 503、進行中的分析全部中止、自動更新停止；恢復上架時一起恢復。重啟後維持原本的上下架狀態。
+- 內部通行連結：`POST /admin/access-key` 回傳一個網址，開過的瀏覽器一天內不受下架影響。重新產生或 `DELETE` 後，舊網址和舊 cookie 立刻失效。
 - `/admin/logs` 只有網站程式自己的 log；模型行程印出的錯誤要在主機看 `docker logs`。
 - 網站整個掛掉時這組 API 也不會回應，只能用主機的 `docker logs`、`docker restart`。
 - 帶 `Sec-Fetch-Site: cross-site` 的請求回 403。
@@ -281,6 +284,23 @@ async def set_online(data: Online, request: Request):
         jobs = request.app.state.jobs
         jobs.interrupt(list(jobs.items.values()), "offline")
     return state
+
+
+class AccessKey(BaseModel):
+    key: str
+    url: str = Field(description="給內部人員開一次的網址")
+
+
+@app.post("/admin/access-key", response_model=AccessKey, summary="產生新的內部通行連結，舊的立刻失效")
+def create_access_key():
+    key = secrets.token_urlsafe(32)
+    store.save_access_key(key)
+    return {"key": key, "url": f"{PUBLIC_URL}/?key={key}"}
+
+
+@app.delete("/admin/access-key", status_code=204, response_class=Response, summary="停用內部通行連結")
+def delete_access_key():
+    store.ACCESS_KEY.unlink(missing_ok=True)
 
 
 class NotifyError(BaseModel):

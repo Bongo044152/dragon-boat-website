@@ -43,7 +43,7 @@ push `main` → CI 通過後建 model image 推到 GHCR（tag = commit SHA）→
 
 ```json
 {"ok": true, "checks": {"database": true, "model": true, "worker": true},
- "online": true, "api_version": "1.3", "commit": "<git SHA>"}
+ "online": true, "api_version": "1.4", "commit": "<git SHA>"}
 ```
 
 - 有檢查沒通過回 503。下架不算不健康。
@@ -59,6 +59,17 @@ curl -s http://127.0.0.1:18101/admin/openapi.json | python3 -c 'import json,sys;
 ```
 
 公開 API 同樣的指令，路徑換成 `/admin/public-openapi.json`，輸出到 `deploy/public-api.json`。版本在 `backend/app/schemas.py` 的 `VERSION`。
+
+### 內部通行連結
+
+下架期間自己人要繼續用：
+
+```bash
+curl -X POST http://127.0.0.1:18101/admin/access-key    # 回傳 key 和 url
+curl -X DELETE http://127.0.0.1:18101/admin/access-key  # 停用
+```
+
+把 `url` 傳給要用的人，開一次後該瀏覽器一天內不受下架影響，過期再開一次同一個網址。重新產生會讓舊網址和舊 cookie 立刻失效；拿到網址的人都進得來，外流就重新產生。下架當下進行中的分析仍會全部中止。
 
 ### 推送通知
 

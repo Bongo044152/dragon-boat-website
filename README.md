@@ -85,6 +85,7 @@ docker compose -f compose.yaml -f compose.model.yaml -f compose.gpu.yaml up -d -
 
 ## 維護、404 與中斷訊息
 
+- 內部人員可用通行連結略過下架（管理 API 的 `/admin/access-key`，cookie 有效一天）。
 - 下架時頁面顯示「網站維護中」，不存在的網址顯示 404 頁（`backend/app/pages.py`，不依賴前端建置）。
 - 分析被管理員取消、下架、重啟或更新打斷時，該使用者的請求回 410 和對應原因，訊息在 `backend/app/jobs.py` 的 `INTERRUPTIONS`。紀錄存在 `/data/mvp/interrupted.json`，只留最近 100 筆。
 - 網站容器沒在執行的那幾秒，反向代理回 502，不會出現上述頁面。

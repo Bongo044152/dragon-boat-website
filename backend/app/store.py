@@ -8,6 +8,7 @@ DATA = Path(os.getenv("DRAGON_MVP_DATA", "/data/mvp"))
 DONATIONS = DATA / "donations"
 FEEDBACK_DB = DATA / "feedback.sqlite3"
 STATE = DATA / "state.json"
+ACCESS_KEY = DATA / "access_key"
 LOG = DATA / "logs" / "app.log"
 DONATION_LIMIT = 5 * 1024**3
 
@@ -47,6 +48,20 @@ def load_state():
     except FileNotFoundError:
         pass
     return state
+
+
+def load_access_key():
+    try:
+        return ACCESS_KEY.read_text(encoding="ascii")
+    except FileNotFoundError:
+        return None
+
+
+def save_access_key(key):
+    temporary = ACCESS_KEY.with_suffix(".tmp")
+    temporary.touch(mode=0o600)
+    temporary.write_text(key, encoding="ascii")
+    temporary.replace(ACCESS_KEY)
 
 
 def save_state(state):
