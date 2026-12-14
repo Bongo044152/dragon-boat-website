@@ -1,4 +1,4 @@
-import type { PointerEvent, ReactNode } from 'react';
+import type { CSSProperties, PointerEvent, ReactNode } from 'react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { PhaseTimeline } from './PhaseTimeline';
 import { SectionHelp } from './SectionHelp';
@@ -57,6 +57,7 @@ export function ResultPlayer({ file, result, feedback, videoSaved, onVideoSaved,
   const [draftFrames, setDraftFrames] = useState('25');
   const [error, setError] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
+  const fullscreenButton = useRef<HTMLButtonElement>(null);
   const speedMenu = useRef<HTMLDetailsElement>(null);
   const exporter = useRef<Worker | null>(null);
   const [exportPercent, setExportPercent] = useState<number | null>(null);
@@ -73,7 +74,9 @@ export function ResultPlayer({ file, result, feedback, videoSaved, onVideoSaved,
   const [playing, setPlaying] = useState(false);
   const [volume, setVolume] = useState(100);
   const [playbackRate, setPlaybackRate] = useState(1);
-  const [fullscreen, setFullscreen] = useState(false);
+  const [nativeFullscreen, setNativeFullscreen] = useState(false);
+  const [viewportFullscreen, setViewportFullscreen] = useState(false);
+  const fullscreen = nativeFullscreen || viewportFullscreen;
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [blade, setBlade] = useState(20);
@@ -266,10 +269,51 @@ export function ResultPlayer({ file, result, feedback, videoSaved, onVideoSaved,
   }, [frames]);
 
   useEffect(() => {
-    const sync = () => setFullscreen(document.fullscreenElement === stage.current);
+    const sync = () => setNativeFullscreen(document.fullscreenElement === stage.current);
     document.addEventListener('fullscreenchange', sync);
     return () => document.removeEventListener('fullscreenchange', sync);
   }, []);
+
+  useEffect(() => {
+    const playerStage = stage.current;
+    if (!viewportFullscreen || !playerStage) return;
+    const background: HTMLElement[] = [];
+    for (let element: HTMLElement = playerStage; element.parentElement && element !== document.body; element = element.parentElement) {
+      for (const sibling of element.parentElement.children) {
+        if (!(sibling instanceof HTMLElement) || sibling === element || sibling.inert) continue;
+        sibling.inert = true;
+        background.push(sibling);
+      }
+    }
+    document.documentElement.classList.add('player-fullscreen-open');
+    fullscreenButton.current?.focus({ preventScroll: true });
+    return () => {
+      for (const element of background) element.inert = false;
+      document.documentElement.classList.remove('player-fullscreen-open');
+    };
+  }, [viewportFullscreen]);
+
+  async function toggleFullscreen() {
+    if (viewportFullscreen) {
+      setViewportFullscreen(false);
+      return;
+    }
+    const playerStage = stage.current;
+    if (!playerStage) return;
+    if (document.fullscreenElement === playerStage) {
+      await document.exitFullscreen();
+      return;
+    }
+    if (document.fullscreenEnabled && playerStage.requestFullscreen) {
+      try {
+        await playerStage.requestFullscreen();
+        return;
+      } catch {
+        // Some browsers expose the API but reject fullscreen for a player container.
+      }
+    }
+    setViewportFullscreen(true);
+  }
 
   useEffect(() => {
     if (!playing) return;
@@ -468,7 +512,17 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
     <section className="result-player" aria-label="分析結果">
       {error && <p className="error" role="alert">瀏覽器無法播放這支影片，請改用可播放的 H.264 MP4。</p>}
       <div className="result-media">
-      <div ref={stage} className="result-stage">
+      <div ref={stage} className={`result-stage${viewportFullscreen ? ' is-viewport-fullscreen' : ''}`}
+        role={viewportFullscreen ? 'dialog' : undefined}
+        aria-modal={viewportFullscreen || undefined}
+        aria-label={viewportFullscreen ? '全螢幕影片播放器' : undefined}
+        onKeyDown={event => {
+          if (viewportFullscreen && event.key === 'Escape' && !event.defaultPrevented) {
+            setViewportFullscreen(false);
+            fullscreenButton.current?.focus({ preventScroll: true });
+          }
+        }}>
+      <div className="result-projection">
       <div ref={videoFrame} className={`result-video-frame${zoomed ? ' is-zoomed' : ''}`}>
         <div className="result-image" style={zoomed ? { transform: `translate(${shiftX}%, ${shiftY}%) scale(${view.scale})` } : undefined}>
         <video ref={video} className="video-preview" aria-label="船槳軌跡影片" playsInline preload="metadata" onError={() => setError(true)}
@@ -506,11 +560,11 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
         <div className="angle-overlay" ref={angleOverlay}
           onPointerDown={event => { if (event.button === 0) selectingAngle.current = true; }} />
         {lineVisible && (
-          <div ref={waterlineArea} className="waterline-area">
-            <div className="waterline" style={{ top: waterlineTop }} aria-hidden="true" />
+          <div ref={waterlineArea} className="waterline-area"
+            style={{ '--waterline-top': waterlineTop } as CSSProperties}>
+            <div className="waterline" aria-hidden="true" />
             <button type="button" className="waterline-handle"
               aria-label={`調整入水水平參考線，目前高度 ${Math.round(100 - line)}%`}
-              style={{ top: `clamp(22px, ${waterlineTop}, calc(100% - 60px))` }}
               onPointerDown={(event) => {
                 lineDrag.current = { y: event.clientY, height: line };
                 event.currentTarget.setPointerCapture(event.pointerId);
@@ -528,7 +582,7 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
                 const direction = event.key === 'ArrowUp' ? -1 : 1;
                 setLine((current) => Math.max(0, Math.min(100, current + direction)));
               }}
-            ><span aria-hidden="true">↕</span></button>
+            ><span className="waterline-grip" aria-hidden="true"><i /></span></button>
           </div>
         )}
         {zoomed && <div className="result-zoom-overview">
@@ -568,6 +622,7 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
             <span aria-hidden="true" style={{ width: `${overviewSize}%`, height: `${overviewSize}%`, left: `${view.x * 100}%`, top: `${view.y * 100}%` }} />
           </button>
         </div>}
+      </div>
       </div>
       <div className="result-transport">
         <input className="playback-progress" type="range" aria-label="播放位置" min={0} max={duration || 1} step={0.01} value={time} disabled={!duration}
@@ -639,13 +694,11 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
             ))}
           </div>
         </details>
-        {document.fullscreenEnabled && (
-          <button type="button" className="button button-outline transport-icon"
+          <button ref={fullscreenButton} type="button" className="button button-outline transport-icon"
             aria-label={fullscreen ? '離開全螢幕' : '全螢幕'} title={fullscreen ? '離開全螢幕' : '全螢幕'}
-            onClick={() => void (document.fullscreenElement ? document.exitFullscreen() : stage.current?.requestFullscreen())}>
+            onClick={() => void toggleFullscreen()}>
             <span className={fullscreen ? 'fullscreen-symbol is-exit' : 'fullscreen-symbol'} aria-hidden="true" />
           </button>
-        )}
       </div>
       </div>
       {phases && <PhaseTimeline events={phases.events}
