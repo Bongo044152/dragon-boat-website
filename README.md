@@ -8,7 +8,7 @@
 
 ## 啟動 MVP
 
-需要 Docker Engine、Compose 與 Buildx。把團隊的 `paddle_pose_n3f960_s3_ep98.pt` 放在模型資料夾。模型權重以唯讀方式掛載。
+需要 Docker Engine、Compose 與 Buildx。把團隊的 `paddle_pose_s3f960_v1.2_s2_ep86.pt` 放在模型資料夾。模型權重以唯讀方式掛載。
 
 第一次建立專用建置容器，限制 BuildKit 為兩個 CPU 核心的運算量。以下為 Bash 指令。
 

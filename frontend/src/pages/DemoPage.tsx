@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { VideoPicker } from '../components/VideoPicker';
 import { WelcomeDialog } from '../components/WelcomeDialog';
+import { ModelNews } from '../components/ModelNews';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { ResultPlayer, type PaddleResult } from '../components/ResultPlayer';
 import { ResultFeedback } from '../components/ResultFeedback';
@@ -316,6 +317,7 @@ export function DemoPage() {
               <span className="site-brand-mark" aria-hidden="true" />龍舟划槳分析
             </button>
           </h1>
+          <ModelNews guide={guide} />
           <div className="site-actions">
             <button type="button" className="button button-quiet" aria-haspopup="dialog" onClick={() => guide.current?.showModal()}>
               使用說明

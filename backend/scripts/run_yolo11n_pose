@@ -109,7 +109,7 @@ def main():
         raise SystemExit("Usage: run-yolo11n-pose INPUT.mp4 POINTS.csv")
 
     source, destination = map(Path, sys.argv[1:])
-    weights = Path("/opt/dragon-model/paddle_pose_n3f960_s3_ep98.pt")
+    weights = Path("/opt/dragon-model/paddle_pose_s3f960_v1.2_s2_ep86.pt")
     require_cuda = os.getenv("DRAGON_REQUIRE_CUDA") == "1"
     job_id = os.getenv("DRAGON_JOB_ID", "standalone")
     width = int(os.environ["DRAGON_FRAME_WIDTH"])

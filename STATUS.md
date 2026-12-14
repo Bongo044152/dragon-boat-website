@@ -4,6 +4,10 @@
 
 ## 進行中交接
 
+- Bongo 在網站名稱旁加上模型版本標籤與更新公告（`ModelNews.tsx`，每版自動跳一次）；換模型時改該檔的 `version` 和內文。修正 Firefox 下圖示寬度造成的重疊。前端建置通過，Chrome 與 Firefox 確認。
+
+- Bongo 將網站模型換成 v1.2 small（`model/paddle_pose_s3f960_v1.2_s2_ep86.pt`，SG11 不變）。啟動器檔名仍是 `run_yolo11n_pose`，部署設定不用改。本機六核比較 61 幀短片：偵測 61/61，推論 3.2 秒（原 nano 1.7 秒）。
+
 - Bongo 將通行連結改為多個並存並可指定有效時數（管理 API 1.5，`/admin/access-keys`，取代 `/admin/access-key`）。本機容器驗證通過。
 
 - Bongo 新增下架期間的內部通行連結（管理 API 1.4，`POST`／`DELETE /admin/access-key`，cookie 一天）。改動在 `main.py`、`admin.py`、`store.py` 與部署說明。本機容器驗證通過。
