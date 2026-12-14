@@ -12,6 +12,7 @@ type Frame = [number] | [number, number, number, number, number];
 export type PaddleResult = { width: number; height: number; frames: Frame[] };
 
 const defaultView = { scale: 1, x: 0.5, y: 0.5 };
+const playbackRates = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 
 function constrainView(scale: number, x: number, y: number) {
   const edge = 0.5 / scale;
@@ -56,6 +57,7 @@ export function ResultPlayer({ file, result, feedback, videoSaved, onVideoSaved,
   const [draftFrames, setDraftFrames] = useState('25');
   const [error, setError] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
+  const speedMenu = useRef<HTMLDetailsElement>(null);
   const exporter = useRef<Worker | null>(null);
   const [exportPercent, setExportPercent] = useState<number | null>(null);
   const [exportError, setExportError] = useState(false);
@@ -63,17 +65,36 @@ export function ResultPlayer({ file, result, feedback, videoSaved, onVideoSaved,
   const reminderTitle = useId();
   const reminderDetails = useId();
   const framesId = useId();
+  const bladeId = useId();
   const frameStepper = useRef<HTMLDivElement>(null);
   const wheelStrip = useRef<HTMLDivElement>(null);
   const wheelMotion = useRef<Animation | null>(null);
   const frameSwipe = useRef<{ y: number; frames: number } | null>(null);
   const [playing, setPlaying] = useState(false);
   const [volume, setVolume] = useState(100);
+  const [playbackRate, setPlaybackRate] = useState(1);
   const [fullscreen, setFullscreen] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [blade, setBlade] = useState(20);
+  const [bladeDraft, setBladeDraft] = useState<string | null>(null);
   const phases = useMemo(() => lineVisible ? paddlePhases(result, line, blade) : null, [result, line, lineVisible, blade]);
+
+  function commitBladeRatio() {
+    if (bladeDraft && /^\d+$/.test(bladeDraft)) {
+      setBlade(Math.max(1, Math.min(99, Number(bladeDraft))));
+    }
+    setBladeDraft(null);
+  }
+
+  useEffect(() => {
+    function dismissSpeedMenu(event: globalThis.PointerEvent) {
+      const menu = speedMenu.current;
+      if (menu?.open && event.target instanceof Node && !menu.contains(event.target)) menu.open = false;
+    }
+    document.addEventListener('pointerdown', dismissSpeedMenu);
+    return () => document.removeEventListener('pointerdown', dismissSpeedMenu);
+  }, []);
 
   useEffect(() => {
     const frame = videoFrame.current;
@@ -465,6 +486,7 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
             void (video.current?.paused ? video.current.play() : video.current?.pause());
           }}
           onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
+          onRateChange={event => setPlaybackRate(event.currentTarget.playbackRate)}
           onVolumeChange={event => {
             const player = event.currentTarget;
             setVolume(player.muted ? 0 : Math.round(player.volume * 100));
@@ -592,6 +614,31 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
           </label>
         </div>
         <span className="playback-time">{time.toFixed(1)} / {duration.toFixed(1)} 秒</span>
+        <details ref={speedMenu} className="playback-rate" onBlur={event => {
+          if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+        }} onKeyDown={event => {
+          if (event.key !== 'Escape' || !event.currentTarget.open) return;
+          event.preventDefault();
+          event.currentTarget.open = false;
+          event.currentTarget.querySelector('summary')?.focus({ preventScroll: true });
+        }}>
+          <summary aria-label={`播放速度，目前 ${playbackRate} 倍`}>
+            <span>{playbackRate}<span className="playback-rate-times">×</span></span>
+            <span className="playback-rate-chevron" aria-hidden="true" />
+          </summary>
+          <div className="playback-rate-options" role="group" aria-label="播放速度選項">
+            {playbackRates.map(rate => (
+              <button key={rate} type="button" aria-pressed={rate === playbackRate} onClick={() => {
+                if (video.current) video.current.playbackRate = rate;
+                const menu = speedMenu.current;
+                if (menu) {
+                  menu.open = false;
+                  menu.querySelector('summary')?.focus({ preventScroll: true });
+                }
+              }}>{rate}×</button>
+            ))}
+          </div>
+        </details>
         {document.fullscreenEnabled && (
           <button type="button" className="button button-outline transport-icon"
             aria-label={fullscreen ? '離開全螢幕' : '全螢幕'} title={fullscreen ? '離開全螢幕' : '全螢幕'}
@@ -631,11 +678,21 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
         <span>顯示入水水平參考線</span>
         <input type="checkbox" checked={lineVisible} onChange={(event) => setLineVisible(event.currentTarget.checked)} />
       </label>
-      <label className="blade-ratio">
-        <span>槳葉占整支槳的比例</span>
-        <input type="range" min="1" max="99" value={blade} disabled={!lineVisible} onChange={event => setBlade(event.currentTarget.valueAsNumber)} />
-        <output>{blade}%</output>
-      </label>
+      <div className="blade-ratio">
+        <label htmlFor={bladeId}>槳葉占整支槳的比例</label>
+        <input id={bladeId} type="range" min="1" max="99" value={blade} disabled={!lineVisible} onChange={event => {
+          setBlade(event.currentTarget.valueAsNumber);
+          setBladeDraft(null);
+        }} />
+        <label className="blade-value">
+          <input type="text" inputMode="numeric" aria-label="輸入槳葉比例（百分比）" value={bladeDraft ?? blade}
+            style={{ width: `${Math.max(1, Math.min(3, String(bladeDraft ?? blade).length))}ch` }}
+            disabled={!lineVisible} onFocus={event => event.currentTarget.select()} onBlur={commitBladeRatio}
+            onChange={event => setBladeDraft(event.currentTarget.value)}
+            onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} />
+          <span aria-hidden="true">%</span>
+        </label>
+      </div>
         <div className="trail-duration">
           <label htmlFor={framesId}>槳影持續時間</label>
           <div className="frame-stepper" ref={frameStepper}
