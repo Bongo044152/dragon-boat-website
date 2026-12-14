@@ -1,6 +1,7 @@
 import json
 import os
 import sqlite3
+import time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -8,7 +9,7 @@ DATA = Path(os.getenv("DRAGON_MVP_DATA", "/data/mvp"))
 DONATIONS = DATA / "donations"
 FEEDBACK_DB = DATA / "feedback.sqlite3"
 STATE = DATA / "state.json"
-ACCESS_KEY = DATA / "access_key"
+ACCESS_KEYS = DATA / "access_keys.json"
 LOG = DATA / "logs" / "app.log"
 DONATION_LIMIT = 5 * 1024**3
 
@@ -50,18 +51,20 @@ def load_state():
     return state
 
 
-def load_access_key():
+def load_access_keys():
+    """尚未過期的通行金鑰。"""
     try:
-        return ACCESS_KEY.read_text(encoding="ascii")
+        keys = json.loads(ACCESS_KEYS.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return None
+        return []
+    return [item for item in keys if item["expires_at"] > time.time()]
 
 
-def save_access_key(key):
-    temporary = ACCESS_KEY.with_suffix(".tmp")
+def save_access_keys(keys):
+    temporary = ACCESS_KEYS.with_suffix(".tmp")
     temporary.touch(mode=0o600)
-    temporary.write_text(key, encoding="ascii")
-    temporary.replace(ACCESS_KEY)
+    temporary.write_text(json.dumps(keys, ensure_ascii=False), encoding="utf-8")
+    temporary.replace(ACCESS_KEYS)
 
 
 def save_state(state):

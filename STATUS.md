@@ -4,6 +4,8 @@
 
 ## 進行中交接
 
+- Bongo 將通行連結改為多個並存並可指定有效時數（管理 API 1.5，`/admin/access-keys`，取代 `/admin/access-key`）。本機容器驗證通過。
+
 - Bongo 新增下架期間的內部通行連結（管理 API 1.4，`POST`／`DELETE /admin/access-key`，cookie 一天）。改動在 `main.py`、`admin.py`、`store.py` 與部署說明。本機容器驗證通過。
 
 - Justin0326 完成槳葉比例直接輸入和 0.25× 至 2× 倍速。比例膠囊整顆可點擊，包含百分號。倍速選單關閉時立即恢復邊框，按壓有回饋。已用 Chrome 驗證滑鼠、鍵盤和模擬手機操作。

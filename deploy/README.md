@@ -43,7 +43,7 @@ push `main` → CI 通過後建 model image 推到 GHCR（tag = commit SHA）→
 
 ```json
 {"ok": true, "checks": {"database": true, "model": true, "worker": true},
- "online": true, "api_version": "1.4", "commit": "<git SHA>"}
+ "online": true, "api_version": "1.5", "commit": "<git SHA>"}
 ```
 
 - 有檢查沒通過回 503。下架不算不健康。
@@ -65,11 +65,13 @@ curl -s http://127.0.0.1:18101/admin/openapi.json | python3 -c 'import json,sys;
 下架期間自己人要繼續用：
 
 ```bash
-curl -X POST http://127.0.0.1:18101/admin/access-key    # 回傳 key 和 url
-curl -X DELETE http://127.0.0.1:18101/admin/access-key  # 停用
+# hours 是有效時數，預設 24，最多 720（30 天）
+curl -X POST http://127.0.0.1:18101/admin/access-keys -H 'Content-Type: application/json' -d '{"name":"Justin","hours":72}'
+curl http://127.0.0.1:18101/admin/access-keys              # 列出未過期的連結
+curl -X DELETE http://127.0.0.1:18101/admin/access-keys/<id>  # 停用一個
 ```
 
-把 `url` 傳給要用的人，開一次後該瀏覽器一天內不受下架影響，過期再開一次同一個網址。重新產生會讓舊網址和舊 cookie 立刻失效；拿到網址的人都進得來，外流就重新產生。下架當下進行中的分析仍會全部中止。
+把回傳的 `url` 傳給要用的人，開一次後該瀏覽器在到期前不受下架影響。拿到網址的人都進得來，外流就刪掉那一個。下架當下進行中的分析仍會全部中止。
 
 ### 推送通知
 

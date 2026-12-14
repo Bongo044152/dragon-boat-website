@@ -6,7 +6,7 @@ import os
 from contextlib import asynccontextmanager
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from time import monotonic
+from time import monotonic, time
 from typing import Annotated, Literal
 from uuid import uuid4
 
@@ -24,7 +24,6 @@ from .jobs import (INTERRUPTIONS, Jobs, client_address, log_timing, receive_vide
 
 DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 ACCESS_COOKIE = "dragon_access"
-ACCESS_SECONDS = 24 * 60 * 60
 
 
 @asynccontextmanager
@@ -81,21 +80,23 @@ async def prevent_api_caching(request, call_next):
     return response
 
 
-def key_matches(value, key):
-    return bool(value and key) and hmac.compare_digest(value.encode(), key.encode())
+def find_access_key(value, keys):
+    return next((item for item in keys
+                 if value and hmac.compare_digest(value.encode(), item["key"].encode())), None)
 
 
 @app.middleware("http")
 async def maintenance(request, call_next):
-    key = store.load_access_key()
+    keys = store.load_access_keys()
     # 通行連結：換成 cookie 後轉到不帶金鑰的網址
-    if request.method in ("GET", "HEAD") and key_matches(request.query_params.get("key"), key):
+    if request.method in ("GET", "HEAD") and (item := find_access_key(request.query_params.get("key"), keys)):
         target = request.url.remove_query_params("key")
         location = "/" + target.path.lstrip("/") + (f"?{target.query}" if target.query else "")
         response = RedirectResponse(location, status_code=303, headers={"Cache-Control": "no-store"})
-        response.set_cookie(ACCESS_COOKIE, key, max_age=ACCESS_SECONDS, httponly=True, secure=True, samesite="lax")
+        response.set_cookie(ACCESS_COOKIE, item["key"], max_age=max(1, int(item["expires_at"] - time())),
+                            httponly=True, secure=True, samesite="lax")
         return response
-    if key_matches(request.cookies.get(ACCESS_COOKIE), key):
+    if find_access_key(request.cookies.get(ACCESS_COOKIE), keys):
         return await call_next(request)
     # 通知的頭像由 Discord 來抓，下架通知也要拿得到
     if store.load_state()["online"] or request.url.path == "/assets/notify-avatar.png":

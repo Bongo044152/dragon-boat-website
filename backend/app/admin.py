@@ -7,7 +7,7 @@ import signal
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
-from time import monotonic
+from time import monotonic, time
 from typing import Literal
 
 import uvicorn
@@ -20,7 +20,7 @@ from .jobs import ACTIVE_STATUSES, reject_cross_site
 
 STARTED = monotonic()
 # 不相容的變更（刪路徑、改欄位或語意）進主版號；只新增進次版號
-API_VERSION = "1.4"
+API_VERSION = "1.5"
 PUBLIC_URL = "https://www.dragon.bongo.men"
 
 DESCRIPTION = """龍舟划槳網站的管理 API。
@@ -33,7 +33,7 @@ DESCRIPTION = """龍舟划槳網站的管理 API。
 - 網站前端用的公開 API 規格在 `GET /admin/public-openapi.json`。
 - 推送通知：`PUT /admin/notify` 設定 Discord webhook 和規則。一條規則的條件要全部成立，任一條成立就發；要表達「或」就寫多條。送出回饋和收到影片時各比對一次（影片比回饋晚到），同一條規則對同一筆回饋只發一次。預設規則只有「倒讚」，沒設 webhook 就不發。
 - 下架（`PUT /admin/online` 送 `false`）期間公開網站回 503、進行中的分析全部中止、自動更新停止；恢復上架時一起恢復。重啟後維持原本的上下架狀態。
-- 內部通行連結：`POST /admin/access-key` 回傳一個網址，開過的瀏覽器一天內不受下架影響。重新產生或 `DELETE` 後，舊網址和舊 cookie 立刻失效。
+- 內部通行連結：`POST /admin/access-keys` 新增一個網址（可同時存在多個），開過的瀏覽器在到期前不受下架影響。到期或 `DELETE` 後，該網址和 cookie 失效。
 - `/admin/logs` 只有網站程式自己的 log；模型行程印出的錯誤要在主機看 `docker logs`。
 - 網站整個掛掉時這組 API 也不會回應，只能用主機的 `docker logs`、`docker restart`。
 - 帶 `Sec-Fetch-Site: cross-site` 的請求回 403。
@@ -286,21 +286,50 @@ async def set_online(data: Online, request: Request):
     return state
 
 
+class AccessKeyCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=50, description="給誰用的")
+    hours: int = Field(24, ge=1, le=720, description="有效時數，最多 720（30 天）")
+
+
 class AccessKey(BaseModel):
-    key: str
-    url: str = Field(description="給內部人員開一次的網址")
+    id: str
+    name: str
+    url: str = Field(description="給內部人員開的網址")
+    created_at: str = Field(description="ISO 8601，UTC")
+    expires_at: str = Field(description="ISO 8601，UTC")
 
 
-@app.post("/admin/access-key", response_model=AccessKey, summary="產生新的內部通行連結，舊的立刻失效")
-def create_access_key():
-    key = secrets.token_urlsafe(32)
-    store.save_access_key(key)
-    return {"key": key, "url": f"{PUBLIC_URL}/?key={key}"}
+def iso(timestamp):
+    return datetime.fromtimestamp(timestamp, timezone.utc).isoformat(timespec="seconds")
 
 
-@app.delete("/admin/access-key", status_code=204, response_class=Response, summary="停用內部通行連結")
-def delete_access_key():
-    store.ACCESS_KEY.unlink(missing_ok=True)
+def access_key(item):
+    return {"id": item["id"], "name": item["name"], "url": f"{PUBLIC_URL}/?key={item['key']}",
+            "created_at": iso(item["created_at"]), "expires_at": iso(item["expires_at"])}
+
+
+@app.post("/admin/access-keys", status_code=201, response_model=AccessKey, summary="新增內部通行連結")
+async def create_access_key(data: AccessKeyCreate):
+    created = int(time())
+    item = {"id": secrets.token_hex(4), "name": data.name, "key": secrets.token_urlsafe(32),
+            "created_at": created, "expires_at": created + data.hours * 3600}
+    store.save_access_keys([*store.load_access_keys(), item])
+    return access_key(item)
+
+
+@app.get("/admin/access-keys", response_model=list[AccessKey], summary="尚未過期的通行連結")
+async def list_access_keys():
+    return [access_key(item) for item in store.load_access_keys()]
+
+
+@app.delete("/admin/access-keys/{key_id}", status_code=204, response_class=Response,
+            summary="停用一個通行連結", responses=not_found("沒有這個通行連結"))
+async def delete_access_key(key_id: str):
+    keys = store.load_access_keys()
+    remaining = [item for item in keys if item["id"] != key_id]
+    if len(remaining) == len(keys):
+        raise HTTPException(404, "沒有這個通行連結。")
+    store.save_access_keys(remaining)
 
 
 class NotifyError(BaseModel):
