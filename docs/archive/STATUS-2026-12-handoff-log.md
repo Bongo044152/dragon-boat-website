@@ -2,7 +2,7 @@
 
 # 工作進度
 
-登入版在 `main`，公開免登入版在 `feat/public-mvp`（尚未併入 `main`）。每位組員更新自己的工作列。以下是暫用稱呼，確定分工後可換成姓名或 GitHub 帳號。功能範圍與開發順序見 [SPEC.md](SPEC.md)。
+登入版在 `main`，公開免登入版在 `feat/public-mvp`（尚未併入 `main`）。每位組員更新自己的工作列。以下是暫用稱呼，確定分工後可換成姓名或 GitHub 帳號。功能範圍與開發順序見 [SPEC.md](SPEC-early-login.md)。
 
 ## 進行中交接
 
@@ -57,7 +57,7 @@
 | Claude Code（協助 Bongo） | 排隊人數顯示、推論進度條、全螢幕與播放控制列、結果保留 30 分鐘 | 本機已驗證 | `feat/public-mvp` | 容器內用團隊模型驗證排隊人數（1、2、取消後遞減）與逐批進度，未輪詢 70 秒任務仍完成。Chrome 以模擬驗證全螢幕疊圖。尚未在 Firefox、Safari 與手機驗證全螢幕和自訂控制列。 |
 | Claude Code（協助 Bongo） | 清除登入版程式與文件整理 | 本機已驗證 | `feat/public-mvp` | 已刪除登入、推論紀錄、舊版重畫腳本與帳號測試，移除對應樣式，文件已更新。 |
 
-**公開 MVP 接手第一步**（公開版尚未併入 `main`，在 `feat/public-mvp`）：依 [README.md](README.md#啟動-mvp) 使用有 CPU 配額的容器建置，跑完一次分析與反饋，再從手機實測原片播放與疊圖。
+**公開 MVP 接手第一步**（公開版尚未併入 `main`，在 `feat/public-mvp`）：依 [README.md](../../README.md#啟動-mvp) 使用有 CPU 配額的容器建置，跑完一次分析與反饋，再從手機實測原片播放與疊圖。
 
 **既有登入版交接（提交 `63650ca`）**：同步該版，向團隊取得模型腳本 `infer_sg11.py` 和權重 `paddle_pose_n3f960_s3_ep98.pt`，設定 `DRAGON_MODEL_DIR`，依該版 README 啟動 Docker。建立或沿用驗收帳號，以未疊圖原片驗證登入、上傳、推論、播放、跳轉、槳影調整、入水參考線、反饋和推論紀錄。
 

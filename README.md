@@ -4,7 +4,7 @@
 
 ## 開始之前
 
-開工前讀 [STATUS.md 的進行中交接](STATUS.md#進行中交接) 和 [AGENTS.md](AGENTS.md)，確認工作區狀態並同步 `main`。v1 定版後 `main` 受保護：一律從 `main` 開新分支，經 PR 合併，不直接推送。完成或中途交接時，更新 `STATUS.md` 的進度、驗證結果和接手第一步。
+開工前讀 [STATUS.md 的「進行中」](STATUS.md#進行中) 和 [AGENTS.md](AGENTS.md)，確認工作區狀態並同步 `main`。v1 定版後 `main` 受保護：一律從 `main` 開新分支，經 PR 合併，不直接推送。完成或中途交接時，更新 `STATUS.md` 的進度、驗證結果和接手第一步。
 
 ## 啟動 MVP
 
