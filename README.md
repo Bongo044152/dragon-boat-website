@@ -4,7 +4,7 @@
 
 ## 開始之前
 
-開工前讀 [STATUS.md 的進行中交接](STATUS.md#進行中交接) 和 [AGENTS.md](AGENTS.md)，確認工作區狀態並同步 `main`。公開版併入 `main` 之前，在 `feat/public-mvp` 分支接手。完成或中途交接時，更新 `STATUS.md` 的進度、驗證結果和接手第一步。
+開工前讀 [STATUS.md 的「進行中」](STATUS.md#進行中) 和 [AGENTS.md](AGENTS.md)，確認工作區狀態並同步 `main`。v1 定版後 `main` 受保護：一律從 `main` 開新分支，經 PR 合併，不直接推送。完成或中途交接時，更新 `STATUS.md` 的進度、驗證結果和接手第一步。
 
 ## 啟動 MVP
 
@@ -90,7 +90,7 @@ docker compose -f compose.yaml -f compose.model.yaml -f compose.gpu.yaml up -d -
 - 分析被管理員取消、下架、重啟或更新打斷時，該使用者的請求回 410 和對應原因，訊息在 `backend/app/jobs.py` 的 `INTERRUPTIONS`。紀錄存在 `/data/mvp/interrupted.json`，只留最近 100 筆。
 - 網站容器沒在執行的那幾秒，反向代理回 502，不會出現上述頁面。
 
-歷史交接見 [STATUS.md](STATUS.md)。
+現況與待辦見 [STATUS.md](STATUS.md)，v1 前的交接紀錄已封存在 [docs/archive](docs/archive/)。
 
 ## 前端開發指引
 
