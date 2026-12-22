@@ -4,7 +4,7 @@ import {
 import { drawTrail } from './drawTrail';
 import type { PaddleResult } from './ResultPlayer';
 
-export type ExportMessage = { percent: number } | { video: Blob } | { failed: true };
+export type ExportMessage = { percent: number } | { video: Blob } | { failed: true; reason: string };
 type ExportRequest = { file: File; result: PaddleResult; frames: number };
 
 const send = (message: ExportMessage) => self.postMessage(message);
@@ -48,6 +48,6 @@ async function render({ file, result, frames }: ExportRequest) {
 self.onmessage = ({ data }: MessageEvent<ExportRequest>) => {
   render(data).catch((error) => {
     console.error(error);
-    send({ failed: true });
+    send({ failed: true, reason: String(error?.stack ?? error) });
   });
 };
