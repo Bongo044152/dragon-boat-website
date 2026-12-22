@@ -1,9 +1,10 @@
 import type { PaddleResult } from './ResultPlayer';
 
 // 每槳統計。入水、出水的幾何定義同 paddlePhases.ts，但容許短暫漏抓，並濾掉靜止時在水線附近的抖動。
-const maxGap = 0.25; // 秒，超過才視為追蹤中斷
+const maxGap = 0.4; // 秒，超過才視為追蹤中斷。回槳起點槳轉向鏡頭時常漏抓約 0.3 秒
 const hysteresis = 0.03; // 穿線後離水線不到 3% 槳長就折返，不算事件
 const minSweep = 0.3; // 一槳的槳頭水平行程至少 30% 槳長
+const maxPeriods = 2.5; // 超過週期中位數 2.5 倍的是靜止漂移，不是一槳
 const minRun = 3; // 連續不到 3 槳的零星動作（試划、擺槳）不列入
 
 export type FinishRule = 'turn' | 'exit';
@@ -71,13 +72,13 @@ export function strokeStats(result: PaddleResult, linePercent: number, bladePerc
     const pull: number[] = [];
     const back: number[] = [];
     for (let index = first; index <= Math.floor(next); index++) {
-      const speed = slope(time, lean, index, half);
+      const speed = slope(time, lean, index, half, step);
       if (speed === null) continue;
       if (index <= end) pull.push(-speed);
       if (index >= end) back.push(speed);
     }
     const [start, stop, following] = [at(time, entry), at(time, end), at(time, next)];
-    if (!pull.length || !back.length || stop <= start || following <= stop) return [];
+    if (!pull.length || !back.length || stop <= start || following <= stop || following - start > maxPeriods * period) return [];
     const [entryLean, exitLean, nextLean] = [at(lean, entry), at(lean, end), at(lean, next)];
     const leans = lean.slice(Math.floor(entry), Math.floor(next) + 2);
     return [{
@@ -123,8 +124,8 @@ function debounce(events: Crossing[], root: number[], length: number) {
 }
 
 // 局部二次擬合在中心點的斜率
-function slope(time: number[], values: number[], center: number, half: number) {
-  if (center < half || center + half >= values.length || time[center + half] - time[center - half] > maxGap * half) return null;
+function slope(time: number[], values: number[], center: number, half: number, step: number) {
+  if (center < half || center + half >= values.length || time[center + half] - time[center - half] > (2 * half + 0.5) * step) return null; // 窗內有漏抓就不算
   const s = [0, 0, 0, 0, 0];
   const v = [0, 0, 0];
   for (let index = center - half; index <= center + half; index++) {
