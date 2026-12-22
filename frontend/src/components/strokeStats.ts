@@ -45,17 +45,33 @@ export function strokeStats(result: PaddleResult, linePercent: number, bladePerc
   }
   debounce(events, root, length);
 
-  const candidates: [number, number, number][] = [];
-  for (let index = 0; index + 2 < events.length; index++) {
-    const [entry, exit, next] = events.slice(index, index + 3);
-    if (!entry.entry || exit.entry || !next.entry || entry.run !== next.run) continue;
-    const path = rows.slice(Math.floor(entry.at), Math.floor(next.at) + 1).map(row => row[3]);
-    if (Math.max(...path) - Math.min(...path) > minSweep * length) candidates.push([entry.at, exit.at, next.at]);
-  }
-  if (!candidates.length) return [];
+  const findStrokes = () => {
+    const found: [number, number, number][] = [];
+    for (let index = 0; index + 2 < events.length; index++) {
+      const [entry, exit, next] = events.slice(index, index + 3);
+      if (!entry.entry || exit.entry || !next.entry || entry.run !== next.run) continue;
+      const path = rows.slice(Math.floor(entry.at), Math.floor(next.at) + 1).map(row => row[3]);
+      if (Math.max(...path) - Math.min(...path) > minSweep * length) found.push([entry.at, exit.at, next.at]);
+    }
+    return found;
+  };
+  const rough = findStrokes();
+  if (!rough.length) return [];
 
-  // 拉槳時槳頭往後走，由此判斷哪邊是前方
-  const facing = median(candidates.map(([entry, exit]) => at(tip, exit) - at(tip, entry))) > 0 ? -1 : 1;
+  // 入水後槳頭先往後走，由離入水點最遠的位置判斷哪邊是前方。出水可能已在回槳途中，不能用出水位置
+  const facing = median(rough.map(([entry, exit]) => tip.slice(Math.ceil(entry), Math.floor(exit) + 1)
+    .map(value => value - at(tip, entry)).reduce((far, value) => Math.abs(value) > Math.abs(far) ? value : far, 0))) > 0 ? -1 : 1;
+  const pulled = (entry: number, next: number) => facing * at(tip, entry)
+    - Math.min(...tip.slice(Math.ceil(entry), Math.floor(next) + 1).map(value => facing * value)) >= minSweep * length;
+  // 回槳途中槳頭晃過水線，之後沒有往後拉，不是新的一槳，併回前一槳
+  for (let index = events.length - 3; index > 0; index--) {
+    const [entry, exit, next] = events.slice(index, index + 3);
+    if (!entry.entry || exit.entry || !next.entry || events[index - 1].run !== next.run) continue;
+    // 前一個事件也是入水，表示槳葉還沒離水，只去掉這次入水、保留後面的出水
+    if (!pulled(entry.at, next.at)) events.splice(index, events[index - 1].entry ? 1 : 2);
+  }
+  const candidates = findStrokes().filter(([entry, , next]) => pulled(entry, next));
+  if (!candidates.length) return [];
   const lean = rows.map(row => Math.atan2(facing * (row[3] - row[1]), row[4] - row[2]) * 180 / Math.PI);
   const period = median(candidates.map(([entry, , next]) => at(time, next) - at(time, entry)));
   const step = median(time.slice(1).map((value, index) => value - time[index]));
