@@ -63,8 +63,8 @@ async def video_timeline(source):
 
 
 def read_points(times, width, height, table):
-    fields = ("p1x_sg", "p1y_sg", "p2x_sg", "p2y_sg")
-    frames = []
+    fields = ("p1x_sg", "p1y_sg", "p2x_sg", "p2y_sg", "p1x", "p1y", "p2x", "p2y")
+    frames, raw_frames = [], []
     with table.open(newline="", encoding="utf-8-sig") as raw:
         rows = csv.DictReader(raw)
         if not set((*fields, "detected")).issubset(rows.fieldnames or []):
@@ -74,10 +74,12 @@ def read_points(times, width, height, table):
                 coords = [round(float(row[field]), 2) for field in fields]
                 if not all(math.isfinite(value) for value in coords):
                     raise ValueError("Invalid coordinates")
-                frames.append([at, *coords])
+                frames.append([at, *coords[:4]])
+                raw_frames.append([at, *coords[4:]])
             else:
                 frames.append([at])
-    return {"width": width, "height": height, "frames": frames}
+                raw_frames.append([at])
+    return {"width": width, "height": height, "frames": frames, "raw_frames": raw_frames}
 
 
 async def run_job(jobs, job):

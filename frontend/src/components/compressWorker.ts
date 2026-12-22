@@ -1,6 +1,6 @@
 import { BlobSource, BufferTarget, Conversion, Input, MP4, Mp4OutputFormat, Output, QTFF } from 'mediabunny';
 
-export type CompressMessage = { percent: number } | { video: Blob } | { error: string };
+export type CompressMessage = { percent: number } | { video: Blob } | { error: string; reason?: string };
 type Request = { file: File; width: number; height: number };
 
 const send = (message: CompressMessage) => self.postMessage(message);
@@ -35,5 +35,5 @@ async function compress({ file, width, height }: Request) {
 }
 
 self.onmessage = ({ data }: MessageEvent<Request>) => {
-  void compress(data).catch(() => send({ error: '此瀏覽器無法完成轉檔。請先將影片匯出為 720p 至 1080p 的 H.264 MP4。' }));
+  void compress(data).catch((reason) => send({ error: '此瀏覽器無法完成轉檔。請先將影片匯出為 720p 至 1080p 的 H.264 MP4。', reason: String(reason?.stack ?? reason) }));
 };
