@@ -144,8 +144,8 @@ def main():
     started = monotonic()
     with destination.open("x", encoding="utf-8", newline="") as output:
         writer = csv.writer(output)
-        writer.writerow(["detected", "p1x_sg", "p1y_sg", "p2x_sg", "p2y_sg"])
-        for coords in smoothed:
+        writer.writerow(["detected", "p1x_sg", "p1y_sg", "p2x_sg", "p2y_sg", "p1x", "p1y", "p2x", "p2y"])
+        for coords in np.hstack([smoothed, points]):
             writer.writerow([0] if np.isnan(coords[0]) else [1, *(f"{coord:.1f}" for coord in coords)])
     report_timing("write_points", monotonic() - started, job_id)
 

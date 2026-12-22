@@ -72,7 +72,8 @@
 
 ## 進行中
 
-- 2026-12-22，Bongo044152（Claude Code）：每槳統計與每槳 CSV，分支 `feat/stroke-stats`。
+- 2026-12-22，Bongo044152（Claude Code）：每槳統計與每槳 CSV、軌跡補線與平滑開關，分支 `feat/stroke-stats`。
   - 相關檔案：`strokeStats.ts`（計算）、`StrokeStats.tsx`（介面）。現有時間軸與「本槳數據」的判定沒有改，兩邊數字會不同（見 README）。
   - 待體育組確認：拉槳結束的定義、角度基準。待比例尺：划槳距離換算公分。
-  - 已知限制：角速度由平滑後座標計算，高槳頻時最大角速度會偏低。
+  - 2026-12-23 併入同一 PR：短缺口補線與平滑開關（`trackResult.ts`，API 結果多 `raw_frames`、軌跡 CSV 多 `filled` 欄），以及 `?error=true` 錯誤面板（`errorLog.ts`，暫時工具）。
+  - 已知限制：開啟平滑時角速度由平滑後座標計算，高槳頻時最大角速度會偏低；關閉則較易受單幀抖動影響而偏高。

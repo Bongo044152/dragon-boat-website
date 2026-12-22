@@ -736,14 +736,26 @@
             },
             "type": "array",
             "title": "Frames",
-            "description": "每幀一項：`[t]` 代表沒偵測到；`[t, p1x, p1y, p2x, p2y]` 是時間（秒）與兩端點的像素座標，p1 握把端、p2 槳尖端"
+            "description": "每幀一項：`[t]` 代表沒偵測到；`[t, p1x, p1y, p2x, p2y]` 是時間（秒）與兩端點的像素座標（平滑後），p1 握把端、p2 槳尖端"
+          },
+          "raw_frames": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Raw Frames",
+            "description": "格式同 `frames`，座標是模型的原始輸出，未經平滑"
           }
         },
         "type": "object",
         "required": [
           "width",
           "height",
-          "frames"
+          "frames",
+          "raw_frames"
         ],
         "title": "Result"
       },

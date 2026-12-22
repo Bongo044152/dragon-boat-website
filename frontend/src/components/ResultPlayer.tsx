@@ -5,12 +5,14 @@ import { SectionHelp } from './SectionHelp';
 import { StrokeStats } from './StrokeStats';
 import { estimatePaddleTip, paddlePhases, paddleAngle } from './paddlePhases';
 import { drawTrail } from './drawTrail';
+import { trackResult } from './trackResult';
 import type { ExportMessage } from './exportWorker';
 import { openCloud, paddleCsv, useTicket, type CloudWindow } from './cloud';
 import { onBackdrop } from './backdrop';
 
-type Frame = [number] | [number, number, number, number, number];
-export type PaddleResult = { width: number; height: number; frames: Frame[] };
+export type Frame = [number] | [number, number, number, number, number];
+// frames 是平滑後座標，raw_frames 是模型原始輸出；filled 記錄哪些幀是補上的
+export type PaddleResult = { width: number; height: number; frames: Frame[]; raw_frames?: Frame[]; filled?: Set<number> };
 
 const defaultView = { scale: 1, x: 0.5, y: 0.5 };
 const playbackRates = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
@@ -37,7 +39,7 @@ type Props = {
   onDismissReminder: () => void;
 };
 
-export function ResultPlayer({ file, result, feedback, videoSaved, onVideoSaved, pendingPick, onDismissReminder }: Props) {
+export function ResultPlayer({ file, result: source, feedback, videoSaved, onVideoSaved, pendingPick, onDismissReminder }: Props) {
   const ticket = useTicket();
   const video = useRef<HTMLVideoElement>(null);
   const angleOverlay = useRef<HTMLDivElement>(null);
@@ -54,6 +56,8 @@ export function ResultPlayer({ file, result, feedback, videoSaved, onVideoSaved,
   const lineDrag = useRef<{ y: number; height: number } | null>(null);
   const [line, setLine] = useState(75);
   const [lineVisible, setLineVisible] = useState(true);
+  const [smoothing, setSmoothing] = useState(true);
+  const result = useMemo(() => trackResult(source, smoothing), [source, smoothing]);
   const [frames, setFrames] = useState(25);
   const [draftFrames, setDraftFrames] = useState('25');
   const [error, setError] = useState(false);
@@ -727,12 +731,17 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
           <SectionHelp title="分析設定">
             <p>拖曳水平參考線對準水面，再依實際槳具調整槳葉比例。</p>
             <p>橘色線段顯示在水面上的估算槳葉。</p>
+            <p>平滑可減少槳影抖動，適合慢動作影片。影片不是慢動作時建議關閉，否則快速揮槳的位置會偏掉。</p>
             <p>槳影持續時間以幀計，可滾動或直接輸入數字，幀數越大，保留的軌跡越長。</p>
           </SectionHelp>
       <div className="result-player-controls">
       <label className="waterline-toggle">
         <span>顯示入水水平參考線</span>
         <input type="checkbox" checked={lineVisible} onChange={(event) => setLineVisible(event.currentTarget.checked)} />
+      </label>
+      <label className="waterline-toggle">
+        <span>平滑槳的軌跡</span>
+        <input type="checkbox" checked={smoothing} onChange={(event) => setSmoothing(event.currentTarget.checked)} />
       </label>
       <div className="blade-ratio">
         <label htmlFor={bladeId}>槳葉占整支槳的比例</label>
