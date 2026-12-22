@@ -2,6 +2,7 @@ import type { CSSProperties, PointerEvent, ReactNode } from 'react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { PhaseTimeline } from './PhaseTimeline';
 import { SectionHelp } from './SectionHelp';
+import { StrokeStats } from './StrokeStats';
 import { estimatePaddleTip, paddlePhases, paddleAngle } from './paddlePhases';
 import { drawTrail } from './drawTrail';
 import type { ExportMessage } from './exportWorker';
@@ -705,6 +706,8 @@ ${recent.type === 'entry' ? '入水' : '出水'} ${recent.angle.toFixed(1)}°`;
         emptyMessage={phases.tipCrossed ? '槳尖曾穿越水平線，但未記錄到完整入水或出水。請確認藍點（槳根）與綠點（估算槳尖）的位置。'
           : phases.interrupted ? '追蹤中途斷掉，沒有偵測到完整的入水或出水。'
           : '目前未偵測到完整入水或出水。請確認水平線與槳葉比例。'} duration={duration} time={time} onSeek={seek} onHold={holdPlayback} />}
+      {lineVisible && <StrokeStats result={result} line={line} blade={blade} onSeek={seek}
+        onDownload={csv => saveLocal(csv, `${baseName}_每槳數據.csv`)} />}
       </div>
       <aside className="result-tools" aria-label="結果操作、單槳數據與分析設定">
         <section className="result-metrics">
