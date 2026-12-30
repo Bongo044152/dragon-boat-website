@@ -33,11 +33,14 @@ export function ThemeToggle() {
   }, []);
 
   return (
-    <button type="button" className="button theme-toggle" aria-label={label} title={label} onClick={() => {
+    <button type="button" className="button button-outline theme-toggle" aria-label={label} title={label} onClick={() => {
       setTheme(next);
       try { localStorage.setItem(preferenceKey, next); } catch { /* In-memory preference is sufficient. */ }
     }}>
-      <span aria-hidden="true">{next === 'dark' ? '☾' : '☀'}</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {next === 'dark' ? <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z" />
+          : <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>}
+      </svg>
     </button>
   );
 }

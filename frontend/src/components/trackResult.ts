@@ -1,35 +1,34 @@
+import { fillGaps, limits, rejectOutliers, smoothBySpeed, type Point } from './postProcess';
 import type { Frame, PaddleResult } from './ResultPlayer';
 
-// 補線上限。測試影片中，符合這兩個條件的缺口用直線內插，慢放影片的誤差多在 3% 槳長內
-const maxMissing = 5; // 幀
-const maxTravel = 0.2; // 缺口兩側任一端點移動超過正常槳長的 20% 就不補
-
-// 所有畫面、統計與匯出共用的軌跡：選平滑或原始座標，再補上短缺口
-export function trackResult(source: PaddleResult, smoothing: boolean): PaddleResult {
-  const frames: Frame[] = [...(smoothing ? source.frames : source.raw_frames ?? source.frames)];
-  const filled = new Set<number>();
-  // 用整支影片的槳長中位數。回槳起點槳轉向鏡頭會變短，用當下的長度會漏補
-  const lengths = frames.flatMap(row => row.length === 5 ? [Math.hypot(row[3] - row[1], row[4] - row[2])] : []).sort((a, b) => a - b);
-  const travelLimit = maxTravel * (lengths[lengths.length >> 1] ?? 0);
-  let previous = -1;
-  for (let index = 0; index < frames.length; index++) {
-    const right = frames[index];
-    if (right.length !== 5) continue;
-    const left = frames[previous];
-    const missing = index - previous - 1;
-    if (left?.length === 5 && missing > 0 && missing <= maxMissing) {
-      const travel = Math.max(Math.hypot(right[1] - left[1], right[2] - left[2]), Math.hypot(right[3] - left[3], right[4] - left[4]));
-      if (travel <= travelLimit) {
-        for (let gap = previous + 1; gap < index; gap++) {
-          const time = frames[gap][0];
-          const ratio = (time - left[0]) / (right[0] - left[0]);
-          const mix = (column: 1 | 2 | 3 | 4) => Math.round((left[column] + (right[column] - left[column]) * ratio) * 100) / 100;
-          frames[gap] = [time, mix(1), mix(2), mix(3), mix(4)];
-          filled.add(gap);
-        }
-      }
-    }
-    previous = index;
+// 所有畫面、統計與匯出共用的軌跡。從模型原始座標算起：丟掉飛掉的幀、補短缺口，再視設定平滑。
+// speed 是上傳時的快慢倍率。
+export function trackResult(source: PaddleResult, smoothing: boolean, speed = 1, fill = true): PaddleResult {
+  // 沒有原始座標的舊結果只能拿伺服器平滑過的，不能再平滑一次
+  const raw = source.raw_frames;
+  const input = raw ?? source.frames;
+  const { reject, gap } = limits(speed);
+  let points: Point[] = input.map(row => row.length === 5 ? row.slice(1) : null);
+  if (reject) {
+    const dropped = rejectOutliers(points, source.confidence);
+    points = points.map((point, index) => dropped.has(index) ? null : point);
   }
-  return { ...source, frames, filled };
+  const complete = fill ? fillGaps(points, gap) : points;
+  const shown = smoothing && raw ? smoothBySpeed(complete) : complete;
+  const round = (value: number) => Math.round(value * 100) / 100;
+  const filled = new Set<number>();
+  // 兩種曲線打架：平滑把補出來的點拉離補缺口曲線超過槳長 10%
+  let conflicts = 0;
+  const frames = input.map((row, index): Frame => {
+    const point = shown[index];
+    if (!point) return [row[0]];
+    if (!points[index]) {
+      filled.add(index);
+      const curve = complete[index]!;
+      const limit = 0.1 * Math.hypot(curve[2] - curve[0], curve[3] - curve[1]);
+      if ([0, 2].some(at => Math.hypot(point[at] - curve[at], point[at + 1] - curve[at + 1]) > limit)) conflicts++;
+    }
+    return [row[0], round(point[0]), round(point[1]), round(point[2]), round(point[3])];
+  });
+  return { ...source, frames, filled, conflicts };
 }

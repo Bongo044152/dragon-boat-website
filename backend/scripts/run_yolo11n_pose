@@ -71,7 +71,7 @@ def predict(model, inputs, progress, total, job_id, np):
             started = monotonic()
             for result in model(batch, imgsz=960, conf=0.25, max_det=1, verbose=False):
                 coords = result.keypoints.xy[0].cpu().numpy().ravel() if len(result.boxes) else [np.nan] * 4
-                rows.append(coords)
+                rows.append([*coords, float(result.boxes.conf[0]) if len(result.boxes) else 0.0])
             now = monotonic()
             predict_batches += now - started
             if progress and (len(rows) >= total or now - last_update >= 0.3):
@@ -109,7 +109,7 @@ def main():
         raise SystemExit("Usage: run-yolo11n-pose INPUT.mp4 POINTS.csv")
 
     source, destination = map(Path, sys.argv[1:])
-    weights = Path("/opt/dragon-model/paddle_pose_s3f960_v1.2_s2_ep86.pt")
+    weights = Path("/opt/dragon-model/paddle_pose_3f960swap_v1.5_s3_ep9.pt")
     require_cuda = os.getenv("DRAGON_REQUIRE_CUDA") == "1"
     job_id = os.getenv("DRAGON_JOB_ID", "standalone")
     width = int(os.environ["DRAGON_FRAME_WIDTH"])
@@ -132,7 +132,8 @@ def main():
     report_timing("model_load", monotonic() - started, job_id)
 
     inputs = model_inputs(source, width, height, cv2, np)
-    points = predict(model, inputs, Path(progress_path) if progress_path else None, total, job_id, np)
+    rows = predict(model, inputs, Path(progress_path) if progress_path else None, total, job_id, np)
+    points, confidence = rows[:, :4], rows[:, 4]
     if len(points) != total:
         raise ValueError("Model frame count does not match the source timeline")
     if require_cuda and not torch.cuda.max_memory_allocated(0):
@@ -144,9 +145,9 @@ def main():
     started = monotonic()
     with destination.open("x", encoding="utf-8", newline="") as output:
         writer = csv.writer(output)
-        writer.writerow(["detected", "p1x_sg", "p1y_sg", "p2x_sg", "p2y_sg", "p1x", "p1y", "p2x", "p2y"])
-        for coords in np.hstack([smoothed, points]):
-            writer.writerow([0] if np.isnan(coords[0]) else [1, *(f"{coord:.1f}" for coord in coords)])
+        writer.writerow(["detected", "p1x_sg", "p1y_sg", "p2x_sg", "p2y_sg", "p1x", "p1y", "p2x", "p2y", "conf"])
+        for coords, score in zip(np.hstack([smoothed, points]), confidence):
+            writer.writerow([0] if np.isnan(coords[0]) else [1, *(f"{coord:.1f}" for coord in coords), f"{score:.3f}"])
     report_timing("write_points", monotonic() - started, job_id)
 
 

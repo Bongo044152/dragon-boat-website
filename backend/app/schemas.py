@@ -40,6 +40,7 @@ class Result(BaseModel):
     frames: list[list[float]] = Field(description=(
         "每幀一項：`[t]` 代表沒偵測到；`[t, p1x, p1y, p2x, p2y]` 是時間（秒）與兩端點的像素座標（平滑後），p1 握把端、p2 槳尖端"))
     raw_frames: list[list[float]] = Field(description="格式同 `frames`，座標是模型的原始輸出，未經平滑")
+    confidence: list[float] = Field(default_factory=list, description="每幀的偵測信心值（0–1），順序同 `frames`；沒偵測到是 0")
 
 
 class JobStatus(BaseModel):

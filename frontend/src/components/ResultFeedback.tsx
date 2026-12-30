@@ -47,9 +47,16 @@ export function ResultFeedback({ id, token, file }: { id: string; token: string;
         setSent(true);
       }
       if (donate) {
-        setPercent(0);
+        // 伺服器分析完會暫存影片一段時間，還在就不用重傳；回 404 代表已清掉
+        const retained = await fetch(`/api/jobs/${id}/donation/retained`, {
+          method: 'POST', headers: { ...headers, 'X-Donate-Video': 'yes' },
+        });
+        if (!retained.ok && retained.status !== 404) {
+          throw new Error((await retained.json().catch(() => null))?.detail || '影片未能儲存。');
+        }
+        if (!retained.ok) setPercent(0);
         // fetch 沒有上傳進度事件，所以用 XMLHttpRequest。
-        await new Promise<void>((resolve, reject) => {
+        if (!retained.ok) await new Promise<void>((resolve, reject) => {
           const request = new XMLHttpRequest();
           request.open('POST', `/api/jobs/${id}/donation`);
           request.setRequestHeader('Authorization', headers.Authorization);
@@ -80,7 +87,7 @@ export function ResultFeedback({ id, token, file }: { id: string; token: string;
 
   return (
     <>
-      <button type="button" className="button button-primary feedback-launcher" aria-haspopup="dialog" aria-controls={dialogId}
+      <button type="button" className="button button-outline feedback-launcher" aria-haspopup="dialog" aria-controls={dialogId}
         onClick={() => dialog.current?.showModal()}>{sent ? '查看回饋' : '提供回饋'}</button>
       <dialog ref={dialog} id={dialogId} className="app-dialog result-feedback" aria-labelledby={dialogTitle}
         {...onBackdrop(element => element.close())}>
@@ -129,7 +136,9 @@ export function ResultFeedback({ id, token, file }: { id: string; token: string;
             </button>
           </div>
         )}
-        {percent !== null && <progress aria-label="影片上傳進度" value={percent} max={100} />}
+        {pending && (percent !== null && percent < 100
+          ? <progress aria-label="影片上傳進度" value={percent} max={100} />
+          : <progress aria-label="處理中" />)}
         <p role="status">
           {!pending ? message : percent === null ? '處理中…'
             : percent < 100 ? `正在上傳影片… ${percent}%` : '上傳完成，伺服器正在檢查影片…'}

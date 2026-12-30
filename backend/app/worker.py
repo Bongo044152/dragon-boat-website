@@ -31,11 +31,22 @@ async def command(*args, timeout, output=False, env=None):
         return stdout
     finally:
         if process.returncode is None:
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            await kill_tree(process)
             await process.communicate()
+
+
+async def kill_tree(process):
+    """連同子行程一起結束。正式環境是 Linux；Windows 沒有 killpg，本機開發時改用 taskkill。"""
+    if sys.platform == "win32":
+        killer = await asyncio.create_subprocess_exec(
+            "taskkill", "/F", "/T", "/PID", str(process.pid),
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+        await killer.wait()
+        return
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
 
 
 async def video_timeline(source):
@@ -64,7 +75,7 @@ async def video_timeline(source):
 
 def read_points(times, width, height, table):
     fields = ("p1x_sg", "p1y_sg", "p2x_sg", "p2y_sg", "p1x", "p1y", "p2x", "p2y")
-    frames, raw_frames = [], []
+    frames, raw_frames, confidence = [], [], []
     with table.open(newline="", encoding="utf-8-sig") as raw:
         rows = csv.DictReader(raw)
         if not set((*fields, "detected")).issubset(rows.fieldnames or []):
@@ -76,10 +87,13 @@ def read_points(times, width, height, table):
                     raise ValueError("Invalid coordinates")
                 frames.append([at, *coords[:4]])
                 raw_frames.append([at, *coords[4:]])
+                score = float(row.get("conf") or 1)
+                confidence.append(round(score, 3) if math.isfinite(score) else 1.0)
             else:
                 frames.append([at])
                 raw_frames.append([at])
-    return {"width": width, "height": height, "frames": frames, "raw_frames": raw_frames}
+                confidence.append(0.0)
+    return {"width": width, "height": height, "frames": frames, "raw_frames": raw_frames, "confidence": confidence}
 
 
 async def run_job(jobs, job):
@@ -113,8 +127,10 @@ async def run_job(jobs, job):
         logger.warning("Analysis did not produce usable video coordinates.", exc_info=True)
     finally:
         started = monotonic()
-        if not jobs.cleanup(job.folder):
-            result = None
+        # 成功時只留原片供回饋沿用，失敗或取消則全部清掉
+        if expired or result is None or not jobs.keep_video(job):
+            if not jobs.cleanup(job.folder):
+                result = None
         log_timing(job.id, "cleanup", started)
         log_timing(job.id, "server_total_" + ("cancelled" if expired else "ready" if result is not None else "failed"), job.started_at)
     outcome = "cancelled" if expired else "succeeded" if result is not None else "failed"

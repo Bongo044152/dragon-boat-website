@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { onBackdrop } from './backdrop';
 
 // 換模型時改這裡；看過舊版公告的人會再看到一次。
-const version = 'v1.2';
+const version = 'v1.5';
 const seenKey = 'dragon-news-seen';
 
 export function ModelNews({ guide }: { guide: RefObject<HTMLDialogElement | null> }) {
@@ -45,7 +45,7 @@ export function ModelNews({ guide }: { guide: RefObject<HTMLDialogElement | null
         }}
         {...onBackdrop(element => element.close())}>
         <h2 id={titleId}>模型更新：{version}</h2>
-        <p>槳的位置改由新版模型 {version} 判讀。新模型較大，分析時間會比之前長。</p>
+        <p>槳的位置改由新版模型 {version} 判讀。快速回槳、槳轉向鏡頭和開頭靜止時，判讀比之前穩定。</p>
         <form method="dialog">
           <button type="submit" className="button button-primary">知道了</button>
         </form>

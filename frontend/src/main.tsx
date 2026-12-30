@@ -3,6 +3,7 @@ import { lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DemoPage } from './pages/DemoPage';
 import './styles/main.css';
+import './styles/workbench.css';
 import './components/dialogExit';
 
 // 網址加 ?error 或 ?error=true 時，把所有錯誤列在畫面上

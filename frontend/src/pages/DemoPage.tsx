@@ -1,3 +1,4 @@
+import { DataNoticeDialog, DataNoticeLink } from '../components/DataNotice';
 import { useEffect, useRef, useState } from 'react';
 import { VideoPicker } from '../components/VideoPicker';
 import { WelcomeDialog } from '../components/WelcomeDialog';
@@ -5,11 +6,14 @@ import { ModelNews } from '../components/ModelNews';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { ResultPlayer, type PaddleResult } from '../components/ResultPlayer';
 import { ResultFeedback } from '../components/ResultFeedback';
-import { inspectVideo, MAX_UPLOAD_BYTES } from '../components/uploadMedia';
+import { inspectVideo, MAX_UPLOAD_BYTES, planUpload } from '../components/uploadMedia';
+import { PreparePanel } from '../components/PreparePanel';
+import { MAX_SECONDS, type PrepareSettings, type UploadPlan } from '../components/uploadPlan';
 import type { CompressMessage } from '../components/compressWorker';
 import { openCloud, useTicket, type CloudWindow } from '../components/cloud';
 import { SmoothProgress } from '../components/SmoothProgress';
 import { ErrorCard } from '../components/ErrorCard';
+import { Steps } from '../components/controls';
 
 type JobStatus = 'queued' | 'processing' | 'succeeded' | 'failed';
 type Job = { id: string; token: string; status: JobStatus };
@@ -68,7 +72,12 @@ export function DemoPage() {
   const [checked, setChecked] = useState<CheckedVideo | null>(null);
   const [inspectionError, setInspectionError] = useState('');
   const [compression, setCompression] = useState<number | null>(null);
-  const compressor = useRef<Worker | null>(null);
+  const compressor = useRef<{ worker: Worker; abort: () => void } | null>(null);
+  const [settings, setSettings] = useState<PrepareSettings | null>(null);
+  // 實際上傳的版本；播放、匯出和回饋都用它，選片畫面仍保留原檔
+  const [sent, setSent] = useState<File | null>(null);
+  // 上傳失敗重試時，同樣的設定不用再處理一次
+  const processed = useRef<{ source: File; key: string; video: File } | null>(null);
   const [job, setJob] = useState<Job | null>(null);
   const [result, setResult] = useState<PaddleResult | null>(null);
   const [videoSaved, setVideoSaved] = useState(false);
@@ -77,7 +86,9 @@ export function DemoPage() {
   const [analysis, setAnalysis] = useState<Pick<StatusUpdate, 'ahead' | 'phase' | 'progress'> | null>(null);
   const [error, setError] = useState('');
   const [statusError, setStatusError] = useState('');
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const guide = useRef<HTMLDialogElement>(null);
+  const dataNotice = useRef<HTMLDialogElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const id = job?.id;
   const token = job?.token;
@@ -86,18 +97,23 @@ export function DemoPage() {
   const hasResult = result !== null;
   const active = job?.status === 'queued' || job?.status === 'processing';
   const details = checked?.file === file ? checked.details : null;
-  const canUpload = !!details && !details.needsConversion;
+  const plan = file && details && settings ? planUpload(file.name, details, settings) : null;
+  const canUpload = !!plan && plan.duration <= MAX_SECONDS;
+  const playing = sent ?? file;
   const shouldWarn = hasResult && !videoSaved;
+  const busy = !hasResult && (compression !== null || uploading || active);
+  // 處理、上傳、分析中離開頁面，工作會全部白做，一樣先問
+  const leaveLoses = shouldWarn || busy;
 
   useEffect(() => {
-    if (!shouldWarn) return;
+    if (!leaveLoses) return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [shouldWarn]);
+  }, [leaveLoses]);
 
   function requestPick(pick: () => void) {
     if (shouldWarn) setPendingPick(() => pick);
@@ -120,14 +136,16 @@ export function DemoPage() {
     if (!file) return;
     let current = true;
     void inspectVideo(file).then(details => {
-      if (current) setChecked({ file, details });
+      if (!current) return;
+      setChecked({ file, details });
+      setSettings({ start: 0, end: details.duration, speed: 1, compress: true });
     }).catch(reason => {
       if (current) setInspectionError(reason instanceof Error ? reason.message : '無法讀取影片。');
     });
     return () => { current = false; };
   }, [file]);
 
-  useEffect(() => () => { compressor.current?.terminate(); }, []);
+  useEffect(() => () => { compressor.current?.worker.terminate(); }, []);
 
   useEffect(() => {
     if (!id || !token || (!active && !hasResult)) return;
@@ -202,18 +220,19 @@ export function DemoPage() {
       }).catch(() => {});
     }
     setJob(null);
+    setSent(null);
     setResult(null);
     setVideoSaved(false);
     setPendingPick(null);
     setAnalysis(null);
     setStatusError('');
     setError('');
+    setConfirmCancel(false);
   }
 
-  async function upload() {
-    if (!file || !canUpload || uploading || active || compressor.current) return;
-    if (file.size > MAX_UPLOAD_BYTES) {
-      setError('影片超過 512 MiB，請選擇較小的檔案。');
+  async function upload(video: File) {
+    if (video.size > MAX_UPLOAD_BYTES) {
+      setError('影片超過 512 MiB，請裁短或勾選壓縮。');
       return;
     }
     // 開著的選片視窗之後送來的影片會蓋掉這次分析
@@ -223,7 +242,9 @@ export function DemoPage() {
     const request = new XMLHttpRequest();
     uploadRequest.current = request;
     try {
-      setJob(await uploadVideo(file, setUploadPercent, request));
+      const created = await uploadVideo(video, setUploadPercent, request);
+      setSent(video);
+      setJob(created);
     } catch (reason) {
       if (reason instanceof DOMException && reason.name === 'AbortError') return;
       setError(reason instanceof Error && !(reason instanceof TypeError || reason instanceof SyntaxError)
@@ -235,40 +256,53 @@ export function DemoPage() {
   }
 
   function cancelCompression() {
-    compressor.current?.terminate();
-    compressor.current = null;
-    setCompression(null);
+    compressor.current?.abort();
   }
 
-  function compress() {
-    if (!file || !details?.needsConversion || compressor.current) return;
+  // 在背景 Worker 裁剪、調速、壓縮。取消時以 AbortError 結束
+  function prepare(source: File, plan: UploadPlan) {
+    return new Promise<File>((resolve, reject) => {
+      const worker = new Worker(new URL('../components/compressWorker.ts', import.meta.url), { type: 'module' });
+      const finish = () => {
+        worker.terminate();
+        compressor.current = null;
+        setCompression(null);
+      };
+      compressor.current = { worker, abort: () => { finish(); reject(new DOMException('', 'AbortError')); } };
+      setCompression(0);
+      worker.onerror = () => { finish(); reject(new Error('無法啟動轉檔，請先將影片匯出為 H.264 MP4。')); };
+      worker.onmessage = ({ data }: MessageEvent<CompressMessage>) => {
+        if ('percent' in data) {
+          setCompression(data.percent);
+          return;
+        }
+        finish();
+        if ('error' in data) reject(new Error(data.error));
+        else resolve(new File([data.video], source.name.replace(/\.[^.]+$/, '') + '-upload.mp4', { type: 'video/mp4' }));
+      };
+      worker.postMessage({ file: source, plan });
+    });
+  }
+
+  async function start() {
+    if (!file || !plan || !canUpload || uploading || active || compressor.current) return;
     setError('');
-    const worker = new Worker(new URL('../components/compressWorker.ts', import.meta.url), { type: 'module' });
-    compressor.current = worker;
-    setCompression(0);
-    worker.onerror = () => {
-      if (compressor.current !== worker) return;
-      cancelCompression();
-      setError('無法啟動轉檔，請先將影片匯出為 H.264 MP4。');
-    };
-    worker.onmessage = ({ data }: MessageEvent<CompressMessage>) => {
-      if (compressor.current !== worker) return;
-      if ('percent' in data) {
-        setCompression(data.percent);
+    if (!plan.process) {
+      await upload(file);
+      return;
+    }
+    const key = JSON.stringify(plan);
+    let video = processed.current?.source === file && processed.current.key === key ? processed.current.video : null;
+    if (!video) {
+      try {
+        video = await prepare(file, plan);
+      } catch (reason) {
+        if (!(reason instanceof DOMException)) setError(reason instanceof Error ? reason.message : '影片處理失敗。');
         return;
       }
-      cancelCompression();
-      if ('error' in data) {
-        setError(data.error);
-      } else if (data.video.size > MAX_UPLOAD_BYTES) {
-        setError('轉檔後仍超過 512 MiB，請先裁短影片。');
-      } else {
-        setChecked(null);
-        setInspectionError('');
-        setFile(new File([data.video], file.name.replace(/\.[^.]+$/, '') + '-H264.mp4', { type: 'video/mp4' }));
-      }
-    };
-    worker.postMessage({ file, width: details.targetWidth, height: details.targetHeight });
+      processed.current = { source: file, key, video };
+    }
+    await upload(video);
   }
 
   // 雲端已經把影片送進排隊，這裡只接手同一筆分析
@@ -308,6 +342,15 @@ export function DemoPage() {
     : analysis?.phase === 'preparing' ? '準備影片…'
     : analysis?.phase === 'finalizing' ? '分析完成，正在整理結果…' : '分析中…';
 
+  const stage = hasResult ? 'result' : busy ? 'busy' : file ? 'prepare' : 'empty';
+  const titles = { result: '分析結果', busy: '處理中', prepare: '裁剪與上傳', empty: '上傳影片' };
+  // 雲端送來的影片已經上傳好了，不會經過本機處理
+  const fromCloud = !!job && takenJob.current === job.id;
+  const steps = [...(plan?.process && !fromCloud ? ['處理影片'] : []), '上傳', '伺服器檢查', '排隊', '分析', '整理結果'];
+  const step = compression !== null ? '處理影片' : uploading ? (uploadPercent < 100 ? '上傳' : '伺服器檢查')
+    : job?.status === 'queued' ? '排隊' : analysis?.phase === 'finalizing' ? '整理結果' : '分析';
+  const privacy = <DataNoticeLink dialog={dataNotice} />;
+
   return (
     <>
       <header className="site-header">
@@ -319,6 +362,7 @@ export function DemoPage() {
           </h1>
           <ModelNews guide={guide} />
           <div className="site-actions">
+            {/* 結果頁的回饋與匯出按鈕放到這裡 */}
             <button type="button" className="button button-quiet" aria-haspopup="dialog" onClick={() => guide.current?.showModal()}>
               使用說明
             </button>
@@ -329,85 +373,93 @@ export function DemoPage() {
         </div>
       </header>
       <WelcomeDialog dialog={guide} />
-      <main className={hasResult ? 'workspace workspace-result' : 'workspace workspace-upload'}>
-        <h2 id="input-heading" className="workspace-title">{hasResult ? '分析結果' : '上傳影片'}</h2>
-        {!hasResult && <p className="workspace-description">上傳划槳影片，查看槳影與入出水數據。</p>}
+      <DataNoticeDialog dialog={dataNotice} />
+      <main className={hasResult ? 'workspace workspace-result' : `workspace workspace-upload is-${stage}`}>
+        <h2 id="input-heading" className="workspace-title">{titles[stage]}</h2>
+        {stage === 'empty' && <p className="workspace-description">上傳划槳影片，查看槳影與每一槳的數據。</p>}
         <section className="analysis-panel" aria-labelledby="input-heading">
           <ErrorCard message={error} />
+          {busy && <Steps steps={steps} current={step} />}
           <VideoPicker input={fileInput} hideChooseButton={hasResult} file={file} confirmed={!!job} disabled={uploading || compression !== null}
             onRequestPick={requestPick}
             extraAction={ticket && <button type="button" className="button button-outline"
               disabled={uploading || active || compression !== null} onClick={() => requestPick(pickFromCloud)}>從雲端選擇</button>}
-            processingLabel={uploading ? '上傳中' : compression !== null ? '本機轉檔中' : undefined} onSelect={(next) => {
+            processingLabel={uploading ? '上傳中' : compression !== null ? '本機處理中' : undefined} onSelect={(next) => {
             clearJob();
             setChecked(null);
             setInspectionError('');
             setFile(next);
           }}>
-            {result && file ? <ResultPlayer file={file} result={result} videoSaved={videoSaved}
+            {result && playing ? <ResultPlayer file={playing} result={result} speed={fromCloud ? 1 : settings?.speed} videoSaved={videoSaved}
               onVideoSaved={() => setVideoSaved(true)} pendingPick={pendingPick} onDismissReminder={() => setPendingPick(null)}
-              feedback={job && <ResultFeedback id={job.id} token={job.token} file={file} />} /> : active && (
+              feedback={job && <ResultFeedback id={job.id} token={job.token} file={playing} />} /> : active && (
               <div className="job-status" role="status">
                 <WaitingTitle label={analysisLabel} animate={!statusError} repeat={!!progress && analysis?.phase === 'inference'} />
-                {progress ? (
-                  <>
-                    <SmoothProgress label="分析進度" value={progress.processed} max={progress.total} />
-                    <p>{progressPercent}%（{progress.processed}／{progress.total} 幀）</p>
-                  </>
-                ) : <progress aria-label={analysisLabel} />}
+                {progress ? <SmoothProgress label="分析進度" value={progress.processed} max={progress.total} />
+                  : <progress aria-label={analysisLabel} />}
+                {/* 沒有幀數時也留著這一行，各階段的灰底才不會忽高忽低 */}
+                <p>{progress ? `${progressPercent}%（${progress.processed}／${progress.total} 幀）` : '\u00a0'}</p>
                 {statusError && <p className="job-status-warning">{statusError}</p>}
+                <button type="button" className="button button-outline" onBlur={() => setConfirmCancel(false)}
+                  onClick={() => { if (confirmCancel) clearJob(); else setConfirmCancel(true); }}>
+                  {confirmCancel ? '再按一次，確定取消' : '取消分析'}
+                </button>
+                {privacy}
               </div>
             )}
           </VideoPicker>
           {file && !job && !uploading && (
-            <div role="status">
+            <>
               <ErrorCard message={inspectionError} />
-              {!inspectionError && !details && <p>正在檢查影片規格…</p>}
-              {details?.needsConversion && compression === null && (
-                <p>原始影片 {details.width}×{details.height}，轉檔後為 {details.targetWidth}×{details.targetHeight} 的 H.264 MP4。</p>
-              )}
-              {compression !== null && (
-                <div className="job-status">
-                  <WaitingTitle label="正在本機轉檔…" />
-                  <p>{compression}%</p>
-                  <progress aria-label="影片轉檔進度" max={100} value={compression} />
-                  <button type="button" className="button button-outline" onClick={cancelCompression}>取消轉檔</button>
+              {!inspectionError && !details && (
+                <div className="job-status is-delayed" role="status">
+                  <p>正在檢查影片規格…</p>
+                  <progress aria-label="檢查影片規格" />
                 </div>
               )}
-            </div>
+              {details && plan && settings && compression === null && (
+                <PreparePanel file={file} details={details} settings={settings} plan={plan} onChange={setSettings}>
+                  <button type="button" className="button button-primary" disabled={!canUpload} onClick={() => void start()}>
+                    {plan.process ? '處理並上傳分析' : '上傳並分析'}
+                  </button>
+                  {privacy}
+                </PreparePanel>
+              )}
+              {compression !== null && (
+                <div className="job-status" role="status">
+                  <WaitingTitle label="正在本機處理影片…" />
+                  <progress aria-label="影片處理進度" max={100} value={compression} />
+                  <p>{compression}%</p>
+                  <button type="button" className="button button-outline" onClick={cancelCompression}>取消處理</button>
+                  {privacy}
+                </div>
+              )}
+            </>
           )}
           {uploadPercent !== null && (
             <div className="job-status" role="status">
               <WaitingTitle label={uploadPercent === 100 ? '上傳完成，伺服器正在檢查影片…' : '正在上傳影片…'} />
-              <progress aria-label="影片上傳進度" value={uploadPercent} max={100} />
-              <p>{uploadPercent}%</p>
+              {uploadPercent < 100 ? <>
+                <progress aria-label="影片上傳進度" value={uploadPercent} max={100} />
+                <p>{uploadPercent}%</p>
+              </> : <progress aria-label="伺服器檢查影片" />}
               {uploadPercent < 100 && (
                 <button type="button" className="button button-outline" onClick={() => uploadRequest.current?.abort()}>取消上傳</button>
               )}
+              {privacy}
             </div>
           )}
-          {!hasResult && <div className="upload-footer">
-              <p className="upload-note">分析期間影片會暫存在伺服器，結束或取消後清除。關閉此頁後需要重新選擇影片。</p>
-              {active ? (
-                <button type="button" className="button button-outline" onClick={clearJob}>取消分析</button>
-              ) : details?.needsConversion ? (
-                <button type="button" className="button button-primary" disabled={compression !== null} onClick={compress}>轉成 H.264 MP4</button>
-              ) : (
-                <button type="button" className="button button-primary" disabled={!canUpload || uploading} onClick={() => void upload()}>
-                  {uploading ? '上傳與檢查中…' : '上傳並分析'}
-                </button>
-              )}
-          </div>}
+          {job && !active && !hasResult && !uploading && (
+            <div className="job-status">
+              <button type="button" className="button button-primary" disabled={!canUpload || compression !== null}
+                onClick={() => void start()}>重新上傳分析</button>
+            </div>
+          )}
+          {stage === 'empty' && <ul className="spec" aria-label="影片規格">
+            <li>MP4、MOV</li><li>至少 720p</li><li>裁剪後 5 分鐘內</li><li>512 MiB 以內</li>
+          </ul>}
+          {stage === 'empty' && privacy}
         </section>
-        {!hasResult && <aside className="upload-guide" aria-labelledby="upload-guide-heading">
-          <h3 id="upload-guide-heading">影片規格</h3>
-          <dl>
-            <div><dt>檔案格式</dt><dd>MP4、MOV</dd></div>
-            <div><dt>畫質</dt><dd>至少 720p</dd></div>
-            <div><dt>影片長度上限</dt><dd>5 分鐘</dd></div>
-            <div><dt>檔案大小上限</dt><dd>512 MiB</dd></div>
-          </dl>
-        </aside>}
       </main>
     </>
   );

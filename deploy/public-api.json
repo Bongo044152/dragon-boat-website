@@ -539,6 +539,124 @@
           }
         }
       }
+    },
+    "/api/jobs/{job_id}/donation/retained": {
+      "post": {
+        "summary": "提供暫存中的原始影片，不必重傳（要先送出回饋）",
+        "operationId": "donate_retained",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "x-donate-video",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "yes"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "請求內容有誤，或沒有確認同意保留影片",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "跨站請求",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "沒有這筆分析，或 token 不對、結果已過期",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "分析尚未完成、尚未送出回饋，或回饋已被管理端移除",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "分析被後台打斷（管理員取消、下架、重啟或更新），`detail` 是原因",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "下架維護中、名額已滿或尚未設定模型",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "捐贈素材區已滿",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "jobToken": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -748,6 +866,14 @@
             "type": "array",
             "title": "Raw Frames",
             "description": "格式同 `frames`，座標是模型的原始輸出，未經平滑"
+          },
+          "confidence": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Confidence",
+            "description": "每幀的偵測信心值（0–1），順序同 `frames`；沒偵測到是 0"
           }
         },
         "type": "object",
