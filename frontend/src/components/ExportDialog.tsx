@@ -132,7 +132,7 @@ export function ExportDialog({ file, scene, duration, onClose, actions, files }:
         </div>
         <div className="export-side">
           <section>
-            <h3>影片<Help label="匯出">畫面和預覽相同，要改內容請回到「編輯畫面」。左右鍵逐格（Shift 一秒），在畫面上滾動滑鼠可前後移動。</Help></h3>
+            <h3>影片<Help label="匯出">畫面和預覽相同，要改內容請回到「編輯畫面」。在畫面上滾動滑鼠可前後移動。</Help></h3>
             {actions(whole ? undefined : range)}
           </section>
           <section>
