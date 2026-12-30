@@ -80,7 +80,9 @@ export function ColorField({ label, value, onChange }: { label: string; value: s
           <button key={color} type="button" className="swatch" style={{ background: color }}
             aria-label={`${label} ${color}`} aria-pressed={color === value} onClick={() => onChange(color)} />
         ))}
-        <input type="color" className="swatch-custom" aria-label={`${label}：自訂顏色`} title="自訂顏色" value={value}
+        <button type="button" className="swatch swatch-none" aria-label={`${label} 不顯示`} title="不顯示"
+          aria-pressed={value === 'transparent'} onClick={() => onChange('transparent')} />
+        <input type="color" className="swatch-custom" aria-label={`${label}：自訂顏色`} title="自訂顏色" value={value === 'transparent' ? '#ffffff' : value}
           onChange={event => onChange(event.currentTarget.value)} />
       </div>
     </fieldset>

@@ -3,11 +3,10 @@ import type { Settings } from './Inspector';
 import { offsetRange, type OverlayStyle, type Widget, type WidgetKind, trailShapes } from './overlay';
 
 const key = 'dragon-preferences';
-const logoLimit = 400; // px，存縮小版就夠用
 
-export type Preferences = { settings: Settings; logo: string | null };
+export type Preferences = { settings: Settings };
 
-const isColor = (value: unknown) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+const isColor = (value: unknown) => typeof value === 'string' && /^(#[0-9a-f]{6}|transparent)$/i.test(value);
 const number = (value: unknown, fallback: number, min: number, max: number) =>
   typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 const boolean = (value: unknown, fallback: boolean) => typeof value === 'boolean' ? value : fallback;
@@ -52,8 +51,8 @@ function settings(value: unknown, fallback: Settings): Settings {
       trailShape: trailShapes.find(shape => shape === style.trailShape) ?? fallback.style.trailShape,
       handle: color(style.handle, fallback.style.handle),
       tip: color(style.tip, fallback.style.tip),
-      bothShaft: boolean(style.bothShaft, fallback.style.bothShaft),
-      shaftOpacity: Math.round(number(style.shaftOpacity, fallback.style.shaftOpacity, 0, 100)),
+      trackAbove: color(style.trackAbove, fallback.style.trackAbove),
+      trackSubmerged: color(style.trackSubmerged, fallback.style.trackSubmerged),
       trail: color(style.trail, fallback.style.trail),
       above: color(style.above, fallback.style.above),
       submerged: color(style.submerged, fallback.style.submerged),
@@ -69,7 +68,6 @@ export function loadPreferences(factory: Settings): Preferences | null {
     const saved = object(JSON.parse(raw));
     return {
       settings: settings(saved.settings, factory),
-      logo: typeof saved.logo === 'string' && saved.logo.startsWith('data:image/') ? saved.logo : null,
     };
   } catch {
     // 瀏覽器不給讀或內容壞掉，就當沒存過
@@ -89,15 +87,6 @@ export function savePreferences(preferences: Preferences) {
 
 export function clearPreferences() {
   try { localStorage.removeItem(key); } catch { /* 本來就讀不到 */ }
-}
-
-export function logoToData(image: ImageBitmap) {
-  const scale = Math.min(1, logoLimit / Math.max(image.width, image.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(image.width * scale));
-  canvas.height = Math.max(1, Math.round(image.height * scale));
-  canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL('image/png');
 }
 
 export async function logoFromData(url: string) {

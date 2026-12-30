@@ -13,6 +13,7 @@ export type Widget = {
 };
 // 整支槳線條、槳尖軌跡、扇形、握把與槳尖兩條軌跡、槳葉彗星尾
 export const trailShapes = ['lines', 'tip', 'fan', 'both', 'comet'] as const;
+export const isTrack = (shape: TrailShape) => shape === 'tip' || shape === 'both';
 export type TrailShape = typeof trailShapes[number];
 
 export type OverlayStyle = {
@@ -21,8 +22,9 @@ export type OverlayStyle = {
   trailFade: boolean; // 越舊的槳影越淡
   trailShape: TrailShape;
   handle: string; tip: string; // 握把端、槳尖端的圓點與軌跡顏色
-  shaftOpacity: number; // 槳身不透明度 0–100，0 不畫
-  bothShaft: boolean; // 兩條軌跡樣式要不要畫槳身
+  // 軌跡類樣式的槳身顏色另外記，預設不顯示
+  trackAbove: string;
+  trackSubmerged: string;
   trail: string; above: string; submerged: string; waterline: string;
 };
 export type Scene = {
@@ -57,7 +59,7 @@ export const defaultStyle: OverlayStyle = {
     stopwatch: widget(false, 'bl'),
     logo: { ...widget(false, 'br'), background: '#ffffff', opacity: 0.9 }, // 內建 logo 是黑字，要淺色底
   },
-  trailMode: 'frames', trailFade: true, trailShape: 'lines', handle: '#ff4c4c', tip: '#5fa8ff', shaftOpacity: 100, bothShaft: false,
+  trailMode: 'frames', trailFade: true, trailShape: 'lines', handle: '#ff4c4c', tip: '#5fa8ff', trackAbove: 'transparent', trackSubmerged: 'transparent',
   trail: '#fff02d', above: '#ffb45c', submerged: '#36e0db', waterline: '#78f2da',
 };
 
@@ -136,18 +138,16 @@ export function drawTrack(ctx: Context, scene: Scene, time: number, width: numbe
   if (last?.length === 5) {
     drawTrail(ctx, scene, latest, x, y, unit);
     const tip = estimatePaddleTip(last, scene.blade);
-    // 兩條軌跡樣式只看端點，槳身另外用開關
-    const shaftAlpha = style.trailShape !== 'both' ? style.shaftOpacity / 100 : style.bothShaft ? 1 : 0;
-    if (shaftAlpha > 0) {
+    const [above, submerged] = isTrack(style.trailShape) ? [style.trackAbove, style.trackSubmerged] : [style.above, style.submerged];
+    if (above !== 'transparent' || (line !== null && submerged !== 'transparent')) {
       const shaft = new Path2D();
       shaft.moveTo(x(last[1]), y(last[2]));
       shaft.lineTo(x(tip.x), y(tip.y));
       ctx.lineWidth = 5 * unit;
       ctx.lineCap = 'butt';
-      ctx.globalAlpha = shaftAlpha;
-      // 水面上下分開裁切，半透明時兩個顏色才不會疊在一起
+      // 水面上下分開裁切，各畫各的顏色
       const water = line === null ? height : height * line / 100;
-      for (const [top, bottom, color] of [[0, water, style.above], [water, height, style.submerged]] as const) {
+      for (const [top, bottom, color] of [[0, water, above], [water, height, submerged]] as const) {
         ctx.save();
         if (line !== null) {
           ctx.beginPath();
@@ -159,11 +159,10 @@ export function drawTrack(ctx: Context, scene: Scene, time: number, width: numbe
         ctx.restore();
         if (line === null) break;
       }
-      ctx.globalAlpha = 1;
     }
     dot(ctx, x(last[1]), y(last[2]), 4 * unit, style.handle);
     dot(ctx, x(last[3]), y(last[4]), 4 * unit, style.tip);
-    if (scene.blade > 0) dot(ctx, x(tip.x), y(tip.y), 4 * unit, '#8fffe1');
+    if (scene.blade > 0 && style.tip !== 'transparent') dot(ctx, x(tip.x), y(tip.y), 4 * unit, '#8fffe1');
   }
   ctx.restore();
 }
@@ -236,7 +235,7 @@ function drawTrail(ctx: Context, scene: Scene, latest: number, x: Read, y: Read,
       ctx.globalAlpha = 0.85 * alpha(row);
       area(btx + (bgx - btx) * part, bty + (bgy - bty) * part, tx + (gx - tx) * part, ty + (gy - ty) * part, tx, ty, btx, bty);
       ctx.globalAlpha = alpha(row);
-      stroke('#ffffff', 2, btx, bty, tx, ty);
+      if (trail !== 'transparent') stroke('#ffffff', 2, btx, bty, tx, ty);
     }
   });
   ctx.globalAlpha = 1;
@@ -326,7 +325,9 @@ export function drawWidgets(ctx: Context, scene: Scene, time: number, width: num
     if (kind === 'stopwatch') {
       // 碼錶就是影片時間，不用按開始；匯出和拖曳時間軸都跟著走
       const done = scene.strokes.filter(stroke => stroke.end <= time + 0.02);
-      if (done.length) rows.push(['完整槳', `${done.length}`], ['平均槳頻', `${meanDeviation(done.map(stroke => stroke.rate)).mean.toFixed(1)} 槳/分`]);
+      // 兩列固定都在，沒資料顯示 —，框的大小才不會中途改變
+      rows.push(['完整槳', done.length ? `${done.length}` : '—'],
+        ['平均槳頻', done.length ? `${meanDeviation(done.map(stroke => stroke.rate)).mean.toFixed(1)} 槳/分` : '—']);
       stopwatchText = `${time.toFixed(2)} 秒`;
     }
     const title = kind === 'stopwatch' ? stopwatchText : kind === 'average' ? '平均值'

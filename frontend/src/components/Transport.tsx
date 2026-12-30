@@ -10,7 +10,6 @@ type Props = {
   onToggle: () => void;
   onSeek: (time: number) => void;
   onHold: () => void;
-  onFrame: (direction: number) => void;
   onStroke: (direction: number) => void;
   onFullscreen: () => void;
 };
@@ -20,14 +19,9 @@ const skip = (flip: boolean) => (
     <path d="M5 5l10 7-10 7zM16 5h3v14h-3z" />
   </svg>
 );
-const step = (flip: boolean) => (
-  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={flip ? { rotate: '180deg' } : undefined}>
-    <path d="M9 6l6 6-6 6" />
-  </svg>
-);
 
 export function Transport({ video, fullscreenButton, playing, time, duration, volume, rate, fullscreen,
-  onVolume, onToggle, onSeek, onHold, onFrame, onStroke, onFullscreen }: Props) {
+  onVolume, onToggle, onSeek, onHold, onStroke, onFullscreen }: Props) {
   const speedMenu = useRef<HTMLDetailsElement>(null);
 
   useEffect(() => {
@@ -59,10 +53,8 @@ export function Transport({ video, fullscreenButton, playing, time, duration, vo
         }} />
       <div className="transport-row">
         {iconButton('上一槳', 'Shift＋←', () => onStroke(-1), skip(true))}
-        {iconButton('上一格', '←', () => onFrame(-1), step(true))}
         {iconButton(playing ? '暫停' : '播放', '空白鍵', onToggle,
           <span className={playing ? 'pause-symbol' : 'play-symbol'} aria-hidden="true" />)}
-        {iconButton('下一格', '→', () => onFrame(1), step(false))}
         {iconButton('下一槳', 'Shift＋→', () => onStroke(1), skip(false))}
         <span className="playback-time">{time.toFixed(1)} / {duration.toFixed(1)} 秒</span>
         <details ref={speedMenu} className="playback-rate" onBlur={event => {

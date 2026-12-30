@@ -70,7 +70,7 @@ export function StrokeTable({ strokes, onSeek }: { strokes: Stroke[]; onSeek: (t
     <div tabIndex={0} role="region" aria-label="逐槳表格">
       <table>
         <thead><tr><th scope="col">槳</th><th scope="col">開始</th>
-          {metrics.map(item => <th scope="col" key={item.key}>{angleName(item.key, strokes[0]?.water !== false) ?? item.label}<small>{item.unit}</small></th>)}</tr></thead>
+          {metrics.map(item => <th scope="col" key={item.key}>{angleName(item.key, strokes[0]?.water !== false) ?? item.label}</th>)}</tr></thead>
         <tbody>{strokes.map((stroke, index) => (
           <tr key={stroke.start}>
             <th scope="row"><button type="button" aria-label={`跳到第 ${index + 1} 槳`} onClick={() => onSeek(stroke.start)}>{index + 1}</button></th>

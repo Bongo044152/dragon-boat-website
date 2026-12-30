@@ -8,7 +8,7 @@ import { ExportDialog } from './ExportDialog';
 import { Inspector, type Layer, type Settings } from './Inspector';
 import { corners, defaultStyle, drawTrack, drawWidgets, moveWidget, offsetRange, showWidget, type Box, type Corner, type Scene, type Widget, type WidgetKind } from './overlay';
 import { paddlePhases } from './paddlePhases';
-import { clearPreferences, loadPreferences, logoFromData, logoToData, savePreferences } from './preferences';
+import { clearPreferences, loadPreferences, logoFromData, savePreferences } from './preferences';
 import { StrokeChart, StrokeTable } from './StrokeStats';
 import { initialLine, strokesCsv, strokeStats } from './strokeMetrics';
 import { StrokePanel } from './StrokePanel';
@@ -56,7 +56,7 @@ export function ResultPlayer({ file, result: source, speed = 1, feedback, videoS
   const [settings, setSettings] = useState(() => startSettings(saved?.settings ?? defaultSettings));
   const { line, lineVisible, smoothing, fill, frames, blade, style } = settings;
   // 重設前的內容，按一次可以拿回來；之後有任何修改就作廢
-  const [undo, setUndo] = useState<{ settings: Settings; logo: ImageBitmap | null } | null>(null);
+  const [undo, setUndo] = useState<{ settings: Settings } | null>(null);
   const change = (patch: Partial<Settings>) => {
     setUndo(null);
     setPreferenceNote('');
@@ -65,14 +65,12 @@ export function ResultPlayer({ file, result: source, speed = 1, feedback, videoS
   const [tab, setTab] = useState<'data' | 'edit'>('data');
   const editing = tab === 'edit';
   const [selected, setSelected] = useState<Layer>('data');
-  // 使用者自己選的圖；沒選就用內建的中心 logo
+  // 固定用內建的中心 logo，不提供換圖
   const [logo, setLogo] = useState<ImageBitmap | null>(null);
-  const [builtinLogo, setBuiltinLogo] = useState<ImageBitmap | null>(null);
-  const shownLogo = logo ?? builtinLogo;
 
   useEffect(() => {
     let cancelled = false;
-    void logoFromData(sstcLogo).then(image => { if (!cancelled) setBuiltinLogo(image); }, () => {});
+    void logoFromData(sstcLogo).then(image => { if (!cancelled) setLogo(image); }, () => {});
     return () => { cancelled = true; };
   }, []);
   const [preferenceNote, setPreferenceNote] = useState('');
@@ -86,17 +84,8 @@ export function ResultPlayer({ file, result: source, speed = 1, feedback, videoS
     return () => tall.removeEventListener('change', sync);
   }, []);
 
-  useEffect(() => {
-    if (!saved?.logo) return;
-    let cancelled = false;
-    void logoFromData(saved.logo).then(image => { if (!cancelled) setLogo(image); }, () => {});
-    return () => { cancelled = true; };
-    // 只在開啟時讀一次
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   function remember() {
-    const preferences = { settings, logo: logo ? logoToData(logo) : null };
+    const preferences = { settings };
     const ok = savePreferences(preferences);
     if (ok) setSaved(preferences);
     setPreferenceNote(ok ? '已記住，下次開啟會用這套設定。' : '瀏覽器不允許儲存（可能是無痕模式）。');
@@ -111,11 +100,9 @@ export function ResultPlayer({ file, result: source, speed = 1, feedback, videoS
   // 重設回到自己的預設值；沒存過就是原廠值
   function reset() {
     setPreferenceNote('');
-    if (undo) { setSettings(undo.settings); setLogo(undo.logo); setUndo(null); return; }
-    setUndo({ settings, logo });
+    if (undo) { setSettings(undo.settings); setUndo(null); return; }
+    setUndo({ settings });
     setSettings(startSettings(saved?.settings ?? defaultSettings));
-    setLogo(null);
-    if (saved?.logo) void logoFromData(saved.logo).then(setLogo, () => {});
   }
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState(false);
@@ -139,8 +126,8 @@ export function ResultPlayer({ file, result: source, speed = 1, feedback, videoS
   const strokes = useMemo(() => strokeStats(result, lineVisible ? settledLine : null, settledBlade), [result, lineVisible, settledLine, settledBlade]);
   const phases = useMemo(() => paddlePhases(result, settledLine, settledBlade), [result, settledLine, settledBlade]);
   const scene = useMemo<Scene>(() => ({
-    result, strokes, style, blade, frames, logo: shownLogo, level: line, line: lineVisible ? line : null,
-  }), [result, strokes, style, blade, frames, shownLogo, line, lineVisible]);
+    result, strokes, style, blade, frames, logo, level: line, line: lineVisible ? line : null,
+  }), [result, strokes, style, blade, frames, logo, line, lineVisible]);
   const exporter = useExport(file, scene, onVideoSaved);
   const frameTime = useMemo(() => {
     const gaps = result.frames.slice(1, 200).map((row, index) => row[0] - result.frames[index][0]).filter(gap => gap > 0).sort((a, b) => a - b);
@@ -597,7 +584,7 @@ export function ResultPlayer({ file, result: source, speed = 1, feedback, videoS
       </div>
       <Transport video={video} fullscreenButton={fullscreenButton} playing={playing} time={time} duration={duration}
         volume={volume} rate={playbackRate} fullscreen={fullscreen} onVolume={setVolume} onToggle={toggle} onSeek={seek}
-        onHold={holdPlayback} onFrame={stepFrame} onStroke={stepStroke} onFullscreen={() => void toggleFullscreen()} />
+        onHold={holdPlayback} onStroke={stepStroke} onFullscreen={() => void toggleFullscreen()} />
       </div>
       <StrokeTimeline strokes={strokes} events={lineVisible ? phases.events : []} emptyMessage={noStrokeReason} duration={duration} time={time}
         onSeek={seek} onHold={holdPlayback} onFix={fixWaterline} />
@@ -616,11 +603,7 @@ export function ResultPlayer({ file, result: source, speed = 1, feedback, videoS
           {editing
             ? <Inspector conflicts={result.conflicts ?? 0} settings={settings} selected={selected} onChange={change} onSelect={setSelected}
               canUndo={!!undo} onReset={reset} hasPreferences={!!saved} note={preferenceNote}
-              onRemember={remember} onForget={forget}
-              onLogo={image => {
-                if (!image) { setLogo(null); return; }
-                void createImageBitmap(image).then(setLogo, () => setLogo(null));
-              }} />
+              onRemember={remember} onForget={forget} />
             : <StrokePanel strokes={strokes} time={time} onSeek={seek} onFix={fixWaterline}
               metric={metric} onMetric={setMetric} chart={!chartBelow} />}
         </div>

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ColorField, Segmented, Slider, Switch, Help } from './controls';
 import {
   averageFields, cornerNames, dataFields, showWidget, widgetNames,
-  type OverlayStyle, type Widget, type WidgetKind, type TrailShape } from './overlay';
+  type OverlayStyle, type Widget, type WidgetKind, isTrack, type TrailShape } from './overlay';
 
 export type Layer = WidgetKind | 'water' | 'paddle';
 export type Settings = {
@@ -14,7 +14,6 @@ type Props = {
   settings: Settings; selected: Layer;
   onChange: (patch: Partial<Settings>) => void;
   onSelect: (layer: Layer) => void;
-  onLogo: (file: File | null) => void;
   onReset: () => void;
   canUndo: boolean; // 剛重設過，可以復原
   onRemember: () => void;
@@ -31,7 +30,7 @@ const layers: readonly (readonly [Layer, string])[] = [
 const isWidget = (layer: Layer): layer is WidgetKind => layer !== 'water' && layer !== 'paddle';
 
 // 左邊選圖層，下面只出現那一層的設定
-export function Inspector({ conflicts, settings, selected, onChange, onSelect, onLogo, onReset, canUndo, onRemember, onForget, hasPreferences, note }: Props) {
+export function Inspector({ conflicts, settings, selected, onChange, onSelect, onReset, canUndo, onRemember, onForget, hasPreferences, note }: Props) {
   const { style } = settings;
   const restyle = (patch: Partial<OverlayStyle>) => onChange({ style: { ...style, ...patch } });
   const update = (kind: WidgetKind, patch: Partial<Widget>) =>
@@ -45,7 +44,7 @@ export function Inspector({ conflicts, settings, selected, onChange, onSelect, o
   return (
     <>
       <details className="preferences">
-        <summary>我的預設 <Help label="我的預設">把目前的小工具、顏色、水平線高度和 Logo 記在這個瀏覽器，下次直接套用。</Help></summary>
+        <summary>我的預設 <Help label="我的預設">把目前的小工具、顏色、水平線高度記在這個瀏覽器，下次直接套用。</Help></summary>
         <div className="preferences-actions">
           <button type="button" className="button button-outline" onClick={onRemember}>記住目前設定</button>
           <button type="button" className="button button-quiet" onClick={onReset}>
@@ -81,7 +80,7 @@ export function Inspector({ conflicts, settings, selected, onChange, onSelect, o
       <section className="properties" aria-label={`${name}的設定`}>
         <h3>{name}{selected === 'water' && <> <Help label="水平線">也可以直接拖影片上的把手。入水、出水都用這條線判斷。</Help></>}
           {selected === 'stopwatch' && <> <Help label="碼錶">顯示影片時間，不用另外按開始。</Help></>}</h3>
-        {isWidget(selected) && <WidgetSettings kind={selected} item={style.widgets[selected]} onLogo={onLogo}
+        {isWidget(selected) && <WidgetSettings kind={selected} item={style.widgets[selected]}
           onChange={patch => update(selected, patch)} />}
         {selected === 'water' && (settings.lineVisible ? <>
           <Slider label="高度" value={Math.round(100 - settings.line)} min={0} max={100}
@@ -114,14 +113,10 @@ export function Inspector({ conflicts, settings, selected, onChange, onSelect, o
           {style.trailShape !== 'both' && <ColorField label="槳影" value={style.trail} onChange={trail => restyle({ trail })} />}
           <ColorField label="握把端" value={style.handle} onChange={handle => restyle({ handle })} />
           <ColorField label="槳尖端" value={style.tip} onChange={tip => restyle({ tip })} />
-          {style.trailShape === 'both' ? <label className="field-inline">顯示槳身
-            <Switch checked={style.bothShaft} onChange={event => restyle({ bothShaft: event.currentTarget.checked })} />
-          </label> : <Slider label="槳身不透明度" value={style.shaftOpacity} min={0} max={100} unit="%"
-            onChange={shaftOpacity => restyle({ shaftOpacity })} />}
-          {(style.trailShape === 'both' ? style.bothShaft : style.shaftOpacity > 0) && <>
-            <ColorField label={settings.lineVisible ? '水面上的槳身' : '槳身'} value={style.above} onChange={above => restyle({ above })} />
-            {settings.lineVisible && <ColorField label="入水部分" value={style.submerged} onChange={submerged => restyle({ submerged })} />}
-          </>}
+          <ColorField label={settings.lineVisible ? '水面上的槳身' : '槳身'} value={isTrack(style.trailShape) ? style.trackAbove : style.above}
+            onChange={color => restyle(isTrack(style.trailShape) ? { trackAbove: color } : { above: color })} />
+          {settings.lineVisible && <ColorField label="入水部分" value={isTrack(style.trailShape) ? style.trackSubmerged : style.submerged}
+            onChange={color => restyle(isTrack(style.trailShape) ? { trackSubmerged: color } : { submerged: color })} />}
           <Slider label="槳葉延伸" value={settings.blade} min={0} max={99} unit="%"
             onChange={blade => onChange({ blade })} />
           <div className="field-inline">
@@ -141,18 +136,14 @@ export function Inspector({ conflicts, settings, selected, onChange, onSelect, o
   );
 }
 
-function WidgetSettings({ kind, item, onChange, onLogo }: {
+function WidgetSettings({ kind, item, onChange }: {
   kind: WidgetKind; item: Widget;
-  onChange: (patch: Partial<Widget>) => void; onLogo: (file: File | null) => void;
+  onChange: (patch: Partial<Widget>) => void;
 }) {
   if (!item.on) return <p className="hint">打開開關後可以調整。</p>;
   const fields = kind === 'data' ? Object.keys(dataFields) : kind === 'average' ? averageFields : [];
   return (
     <>
-      {kind === 'logo' && <label className="field">
-        <span className="field-label">換成其他圖片（預設是運動科學與科技中心）</span>
-        <input type="file" accept="image/png,image/jpeg,image/webp" onChange={event => onLogo(event.currentTarget.files?.[0] ?? null)} />
-      </label>}
       {fields.length > 0 && <fieldset className="field">
         <legend>顯示欄位</legend>
         <div className="chips">
