@@ -380,11 +380,14 @@ export function DemoPage() {
         <section className="analysis-panel" aria-labelledby="input-heading">
           <ErrorCard message={error} />
           {busy && <Steps steps={steps} current={step} />}
-          <VideoPicker input={fileInput} hideChooseButton={hasResult} file={file} confirmed={!!job} disabled={uploading || compression !== null}
+          <VideoPicker input={fileInput} hideChooseButton={hasResult} file={file} confirmed={!!job}
             onRequestPick={requestPick}
             extraAction={ticket && <button type="button" className="button button-outline"
               disabled={uploading || active || compression !== null} onClick={() => requestPick(pickFromCloud)}>從雲端選擇</button>}
             processingLabel={uploading ? '上傳中' : compression !== null ? '本機處理中' : undefined} onSelect={(next) => {
+            // 處理、上傳中換片：和分析中一樣直接換，前一支的工作一併停掉
+            uploadRequest.current?.abort();
+            cancelCompression();
             clearJob();
             setChecked(null);
             setInspectionError('');
