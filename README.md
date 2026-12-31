@@ -1,5 +1,7 @@
 # dragon-boat-website
 
+主 repo：[Bongo044152/DragonBoat](https://github.com/Bongo044152/DragonBoat)
+
 2026 NDHU 室內龍舟划槳 Demo。公開頁面提供一次性影片分析。上傳 MP4 後由伺服器推論，瀏覽器用本機原片播放並疊上運動軌跡。
 
 ## 開始之前
