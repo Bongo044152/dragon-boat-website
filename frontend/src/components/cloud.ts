@@ -68,8 +68,8 @@ export function openCloud(
 }
 
 export function paddleCsv(result: PaddleResult) {
-  const rows = result.frames.map((row) => row.length === 5
-    ? [row[0].toFixed(3), row[1], row[2], row[3], row[4]].join(',')
-    : `${row[0].toFixed(3)},,,,`);
-  return new Blob([['time_s,grip_x,grip_y,blade_x,blade_y', ...rows, ''].join('\n')], { type: 'text/csv;charset=utf-8' });
+  const rows = result.frames.map((row, index) => row.length === 5
+    ? [row[0].toFixed(3), row[1], row[2], row[3], row[4], result.filled?.has(index) ? 1 : 0].join(',')
+    : `${row[0].toFixed(3)},,,,,`);
+  return new Blob([['time_s,grip_x,grip_y,blade_x,blade_y,filled', ...rows, ''].join('\n')], { type: 'text/csv;charset=utf-8' });
 }

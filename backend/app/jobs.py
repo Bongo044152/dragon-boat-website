@@ -20,6 +20,10 @@ from . import store
 MAX_UPLOAD_BYTES = 512 * 1024 * 1024
 # 分析完成後結果保留的時間。排隊與分析中的任務不會過期。
 RESULT_SECONDS = 30 * 60
+# 分析完的影片暫存多久（從分析完成起算，不因頁面開著而延長），讓回饋不用重傳
+VIDEO_SECONDS = 30 * 60
+# 所有暫存影片合計上限，超過就先刪最舊的
+VIDEO_LIMIT = 2 * 1024**3
 MAX_ACTIVE = 4
 MAX_TRACKED = 16
 MAX_UPLOADS = 2
@@ -49,6 +53,7 @@ class Job:
     folder: Path
     client: str = ""
     expires: float = math.inf
+    video_expires: float = 0.0  # 0 代表沒有暫存影片
     started_at: float = field(default_factory=monotonic)
     queued_at: float = 0.0
     status: str = "uploading"
@@ -142,6 +147,39 @@ class Jobs:
         self.pending_cleanup.discard(folder)
         return True
 
+    def keep_video(self, job):
+        """分析成功後只留原片，其他暫存檔刪掉。回傳 False 代表清不掉。"""
+        try:
+            for path in job.folder.iterdir():
+                if path.name != "input.mp4":
+                    path.unlink()
+        except OSError:
+            return False
+        job.video_expires = monotonic() + VIDEO_SECONDS
+        kept = sorted((item for item in self.items.values() if item.video_expires), key=lambda item: item.video_expires)
+        total = sum(self.video_size(item) for item in kept)
+        for item in kept:
+            if total <= VIDEO_LIMIT:
+                break
+            total -= self.video_size(item)
+            self.drop_video(item)
+        return True
+
+    def video_size(self, job):
+        try:
+            return (job.folder / "input.mp4").stat().st_size
+        except OSError:
+            return 0
+
+    def video(self, job):
+        """還在期限內的暫存影片；沒有就回傳 None。"""
+        path = job.folder / "input.mp4"
+        return path if job.video_expires > monotonic() and path.is_file() else None
+
+    def drop_video(self, job):
+        job.video_expires = 0.0
+        self.cleanup(job.folder)
+
     async def watch(self):
         while True:
             for folder in list(self.pending_cleanup):
@@ -150,6 +188,8 @@ class Jobs:
             for job in list(self.items.values()):
                 if job.expires <= now:
                     self.discard(job)
+                elif job.video_expires and job.video_expires <= now:
+                    self.drop_video(job)
             if not any(job.run and not job.run.done() for job in self.items.values()):
                 job = next((item for item in self.items.values() if item.status == "queued"), None)
                 if job:

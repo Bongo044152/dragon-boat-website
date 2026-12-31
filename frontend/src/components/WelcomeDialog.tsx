@@ -46,11 +46,11 @@ export function WelcomeDialog({ dialog }: { dialog: RefObject<HTMLDialogElement 
       <h2 id={titleId}>歡迎使用龍舟划槳分析</h2>
       <div id={detailsId}>
         <ol className="welcome-steps">
-          <li><strong>上傳影片</strong><span>選 MP4 或 MOV，按「上傳並分析」</span></li>
-          <li><strong>查看結果</strong><span>播放槳影，查看入出水數據</span></li>
-          <li><strong>下載保存</strong><span>離開或更換影片前先下載</span></li>
+          <li><strong>上傳影片</strong><span>選 MP4 或 MOV，可先裁掉前後，再上傳分析</span></li>
+          <li><strong>查看結果</strong><span>播放槳影，逐槳查看數據</span></li>
+          <li><strong>匯出保存</strong><span>離開或更換影片前先匯出</span></li>
         </ol>
-        <p className="welcome-note">上傳的影片會交給模型分析。提供回饋時，可以選擇是否讓團隊保留影片用於訓練。</p>
+        <p className="welcome-note">上傳的影片交給模型分析，並暫時保存。提供回饋時，可以選擇是否讓團隊保留影片用於訓練。</p>
       </div>
       <form method="dialog" onSubmit={(event) => {
         if (secondsLeft > 0) {

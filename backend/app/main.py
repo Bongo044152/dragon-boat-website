@@ -3,6 +3,7 @@ import hmac
 import json
 import logging
 import os
+import shutil
 from contextlib import asynccontextmanager
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -194,19 +195,18 @@ async def feedback(job_id: str, data: Feedback, request: Request):
         notify.feedback(job.feedback_id, job.notified)
 
 
-@app.post("/api/jobs/{job_id}/donation", status_code=204, response_class=Response,
-          summary="提供原始影片（要先送出回饋）",
-          responses=schemas.responses(400, 403, 404, 408, 409, 410, 413, 415, 422, 503, 507),
-          openapi_extra=schemas.request_spec(video=True, headers=[("x-donate-video", "yes")]))
-async def donate(job_id: str, request: Request):
-    validate_upload(request)
-    job = completed_job(job_id, request)
+def donor(request):
+    """可以提供影片的分析；已經收過就回傳 None。"""
+    job = completed_job(request.path_params["job_id"], request)
     if request.headers.get("x-donate-video") != "yes":
         raise HTTPException(400, "請先確認同意保留影片。")
     if job.feedback_id is None:
         raise HTTPException(409, "請先送出回饋。")
-    if job.donation == "saved":
-        return
+    return None if job.donation == "saved" else job
+
+
+async def keep_donation(request, job, write):
+    """write(暫存路徑, 剩餘容量) 把影片寫進去，之後掛到這筆回饋上。"""
     if request.app.state.donation_uploading:
         raise HTTPException(503, "目前有其他影片正在提供，請稍後再試。")
     stored = sum(path.stat().st_size for path in store.DONATIONS.glob("*.mp4"))
@@ -215,7 +215,7 @@ async def donate(job_id: str, request: Request):
     request.app.state.donation_uploading = True
     temporary = store.DONATIONS / f".upload-{uuid4().hex}.part"
     try:
-        await receive_video(request, temporary, store.DONATION_LIMIT - stored)
+        await write(temporary, store.DONATION_LIMIT - stored)
         video = store.DONATIONS / f"{uuid4().hex}.mp4"
         temporary.replace(video)
         with store.database() as db:
@@ -230,6 +230,41 @@ async def donate(job_id: str, request: Request):
     finally:
         temporary.unlink(missing_ok=True)
         request.app.state.donation_uploading = False
+
+
+@app.post("/api/jobs/{job_id}/donation", status_code=204, response_class=Response,
+          summary="提供原始影片（要先送出回饋）",
+          responses=schemas.responses(400, 403, 404, 408, 409, 410, 413, 415, 422, 503, 507),
+          openapi_extra=schemas.request_spec(video=True, headers=[("x-donate-video", "yes")]))
+async def donate(job_id: str, request: Request):
+    validate_upload(request)
+    if job := donor(request):
+        await keep_donation(request, job, lambda path, capacity: receive_video(request, path, capacity))
+
+
+@app.post("/api/jobs/{job_id}/donation/retained", status_code=204, response_class=Response,
+          summary="提供暫存中的原始影片，不必重傳（要先送出回饋）",
+          responses=schemas.responses(400, 403, 404, 409, 410, 503, 507),
+          openapi_extra=schemas.request_spec(headers=[("x-donate-video", "yes")]))
+async def donate_retained(job_id: str, request: Request):
+    reject_cross_site(request)
+    job = donor(request)
+    if not job:
+        return
+    source = request.app.state.jobs.video(job)
+    gone = HTTPException(404, "暫存影片已清除，請重新上傳。")
+    if not source:
+        raise gone
+
+    async def copy(path, capacity):
+        try:
+            if source.stat().st_size > capacity:
+                raise HTTPException(507, "儲存空間不足，暫時無法收影片。")
+            await asyncio.to_thread(shutil.copyfile, source, path)
+        except FileNotFoundError as exc:
+            raise gone from exc
+
+    await keep_donation(request, job, copy)
 
 
 @app.get("/", include_in_schema=False)

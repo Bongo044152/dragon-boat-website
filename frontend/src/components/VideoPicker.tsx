@@ -41,7 +41,7 @@ export function VideoPicker({ file, uploadedName, confirmed, disabled, processin
     <div id={messageId} className="selection-info" aria-live="polite" aria-atomic="true">
       {filename ? (
         <>
-          <p className="drop-label filename">{filename}</p>
+          <p className="drop-label filename" title={filename}>{filename}</p>
           <p className={confirmed || processingLabel ? 'file-status' : 'file-status is-pending'}>{confirmed ? '影片已上傳' : processingLabel ?? '尚未上傳'}</p>
         </>
       ) : <p className="drop-label">將影片拖放到這裡</p>}

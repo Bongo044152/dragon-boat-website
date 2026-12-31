@@ -1,73 +1,69 @@
+/* shadcn/ui 的 zinc 色票。accent 是主要動作與資料用色（淺色近黑、深色近白） */
 :root[data-theme="light"] {
   color-scheme: light;
-  color: #202039;
-  --page-background: #f4f4fa;
+  color: #09090b;
+  --page-background: #fff;
   --surface: #fff;
-  --drop-background: #f7f6ff;
-  --accent: #5240ad;
-  --accent-ink: #fff;
-  --accent-hover: #413095;
-  --header: #392d7c;
-  --muted: #5c5b74;
-  --border: #dddced;
-  --card-shadow: 0 4px 16px #3826660d;
-  --hover-surface: #eeeaff;
-  --disabled-fill: #ececf3;
-  --status-ink: #25605e;
-  --error-ink: #a32839;
-  --timeline-track: #efedf8;
-  --timeline-cursor: #44367d;
+  --drop-background: #f4f4f5;
+  --accent: #18181b;
+  --accent-ink: #fafafa;
+  --accent-hover: #2f2f33;
+  --muted: #6b6b74;
+  --border: #e4e4e7;
+  --ring: #a1a1aa;
+  --card-shadow: 0 1px 2px #0000000d;
+  --hover-surface: #ececee;
+  --disabled-fill: #f4f4f5;
+  --status-ink: #3f3f46;
+  --error-ink: #c81e1e;
+  --warning-ink: #8a5300;
+  --timeline-track: #f4f4f5;
+  --timeline-cursor: #09090b;
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  color: #f3f1f9;
-  --page-background: #14131b;
-  --surface: #201e29;
-  --drop-background: #282435;
-  --accent: #c4b5ff;
-  --accent-ink: #221644;
-  --accent-hover: #d7ccff;
-  --header: #252039;
-  --muted: #b9b4c8;
-  --border: #423b56;
-  --card-shadow: 0 4px 18px #0003;
-  --hover-surface: #383146;
-  --disabled-fill: #302c3d;
-  --status-ink: #9cdbc9;
-  --error-ink: #ffb5bb;
-  --timeline-track: #322d42;
-  --timeline-cursor: #e0d6ff;
+  color: #fafafa;
+  --page-background: #09090b;
+  --surface: #111113;
+  --drop-background: #27272a;
+  --accent: #e4e4e7;
+  --accent-ink: #18181b;
+  --accent-hover: #fff;
+  --muted: #a1a1aa;
+  --border: #2a2a2e;
+  --ring: #71717a;
+  --card-shadow: none;
+  --hover-surface: #323236;
+  --disabled-fill: #1f1f22;
+  --status-ink: #d4d4d8;
+  --error-ink: #f87171;
+  --warning-ink: #fbbf24;
+  --timeline-track: #1f1f22;
+  --timeline-cursor: #fafafa;
 }
 
-[data-theme] .site-header { background: var(--header); color: #fff; border-color: var(--header); }
-[data-theme] .site-actions .button { color: #fff; }
-[data-theme] .site-header :focus-visible { outline-color: #e0d6ff; }
 [data-theme] .button-primary:not(:disabled) { background: var(--accent); color: var(--accent-ink); }
 [data-theme] .button-primary:enabled:hover { background: var(--accent-hover); }
-[data-theme] :is(.button-outline, .button-quiet):enabled:hover { background: var(--hover-surface); color: inherit; }
-[data-theme] .site-actions .button:enabled:hover { background: #ffffff25; color: #fff; }
+[data-theme] :is(.button-outline, .button-quiet):enabled:hover { background: var(--drop-background); color: inherit; }
 [data-theme] .button:disabled { background: var(--disabled-fill); color: var(--muted); }
 [data-theme] .file-status { color: var(--status-ink); }
 [data-theme] :is(.error, .job-status .job-status-warning) { color: var(--error-ink); }
-[data-theme] .drop-zone { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
-[data-theme] .upload-symbol { border-color: var(--border); background: var(--hover-surface); color: var(--accent); }
+[data-theme] .drop-zone { border-color: var(--border); }
+[data-theme] .upload-symbol { border-color: var(--border); background: var(--surface); color: inherit; }
 [data-theme] .feedback-vote input:checked + span { color: var(--accent-ink); }
-[data-theme] .phase-track { background: var(--timeline-track); }
-[data-theme] .phase-drag-handle::after { border-color: var(--timeline-cursor); }
-[data-theme="dark"] .phase-entry { background: #ab9ced; }
-[data-theme="dark"] .phase-exit { background: #66c7bd; }
 
-.site-actions .theme-toggle {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  min-height: 40px;
-  padding: 0;
-  border: 1px solid #ffffff54;
-  border-radius: 50%;
-  background: transparent;
+.site-actions .theme-toggle { display: grid; place-items: center; width: 36px; min-height: 36px; padding: 0; }
+.theme-toggle svg { width: 16px; height: 16px; }
+[data-theme] .file-status.is-pending { color: var(--warning-ink); background: color-mix(in srgb, var(--warning-ink) 12%, transparent); }
+
+/* 捲軸：細、圓角、沒有軌道底色和箭頭，跟著主題換色。Chrome／Edge／Safari 用 ::-webkit-scrollbar，Firefox 用標準屬性 */
+@supports selector(::-webkit-scrollbar) {
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 999px; background: color-mix(in srgb, var(--muted) 40%, transparent) padding-box; }
+  ::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--muted) 75%, transparent); }
 }
-.theme-toggle span { font-family: system-ui, sans-serif; font-size: 1.3rem; line-height: 1; }
-[data-theme="light"] .file-status.is-pending { color: #8a5300; background: #ffefc7; }
-[data-theme="dark"] .file-status.is-pending { color: #ffd27a; background: #4a3510; }
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 40%, transparent) transparent; }
+}
